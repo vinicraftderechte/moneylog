@@ -1,0 +1,162 @@
+package de.vini.moneylog.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+import static de.vini.moneylog.core.TransactionParser.Color.GREEN;
+import static de.vini.moneylog.core.TransactionParser.Color.NONE;
+import static de.vini.moneylog.core.TransactionParser.Color.RED;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Die Testzeilen sind erfunden. Sie beweisen die Logik, NICHT das echte HugoSMP-Format. */
+class MoneyLogTest {
+    private final PageManager pages = new PageManager();
+    private final List<String> sent = new ArrayList<>();
+
+    private void ticks(int n) {
+        for (int i = 0; i < n; i++) {
+            String command = pages.tick();
+            if (command != null) sent.add(command);
+        }
+    }
+
+    private void reply(String... lines) {
+        for (String line : lines) pages.accept(TransactionParser.parse(line, NONE, "Steve"));
+    }
+
+    private void page(String... lines) {
+        ticks(PageManager.DELAY_TICKS);
+        reply(lines);
+        ticks(PageManager.QUIET_TICKS);
+    }
+
+    private static TransactionParser.Result parse(String line) {
+        return TransactionParser.parse(line, NONE, "Steve");
+    }
+
+    private static void assertMoney(String expected, BigDecimal actual) {
+        assertEquals(0, new BigDecimal(expected).compareTo(actual), () -> "war " + actual);
+    }
+
+    @Test
+    void onePage() {
+        pages.start("Steve");
+        page("Seite 1/1", "30.12. 10:00 Steve +$500");
+        assertEquals(PageManager.Outcome.COMPLETE, pages.outcome());
+        assertEquals(List.of("money log 1 Steve"), sent);
+        assertEquals(1, pages.transactions().size());
+    }
+
+    @Test
+    void secondPageIsRequested() {
+        pages.start("Steve");
+        page("Seite 1/2", "30.12. 10:00 Steve +$500");
+        page("Seite 2/2", "29.12. 10:00 Steve -$200");
+        assertEquals(List.of("money log 1 Steve", "money log 2 Steve"), sent);
+        assertEquals(PageManager.Outcome.COMPLETE, pages.outcome());
+        assertMoney("300", MoneyCalculator.calculate(pages.transactions()).net());
+    }
+
+    @Test
+    void moreThanTenPages() {
+        pages.start("Steve");
+        for (int i = 1; i <= 12; i++) page("Seite " + i + "/12", i + ".12. 10:00 Steve +$1");
+        assertEquals(12, sent.size());
+        assertEquals("money log 12 Steve", sent.get(11));
+        assertEquals(PageManager.Outcome.COMPLETE, pages.outcome());
+        assertEquals(12, pages.transactions().size());
+    }
+
+    @Test
+    void emptyLog() {
+        pages.start("Steve");
+        page("Keine Transaktionen gefunden.");
+        assertEquals(PageManager.Outcome.COMPLETE, pages.outcome());
+        assertTrue(pages.transactions().isEmpty());
+    }
+
+    @Test
+    void noAnswerTimesOut() {
+        pages.start("Steve");
+        ticks(PageManager.DELAY_TICKS + PageManager.TIMEOUT_TICKS);
+        assertEquals(PageManager.Outcome.INCOMPLETE, pages.outcome());
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    void lateAnswerIsIgnored() {
+        pages.start("Steve");
+        page("Seite 1/2", "30.12. 10:00 Steve +$5");
+        ticks(PageManager.DELAY_TICKS);
+        reply("Seite 1/2", "30.12. 10:00 Steve +$5", "Seite 2/2", "29.12. 10:00 Steve +$7");
+        ticks(PageManager.QUIET_TICKS);
+        assertMoney("12", MoneyCalculator.calculate(pages.transactions()).received());
+    }
+
+    @Test
+    void repeatedPageIsNotCountedTwice() {
+        pages.start("Steve");
+        page("30.12. 10:00 Steve +$5");
+        page("30.12. 10:00 Steve +$5");
+        assertEquals(1, pages.transactions().size());
+        assertEquals(PageManager.Outcome.INCOMPLETE, pages.outcome());
+    }
+
+    @Test
+    void unknownPageInfoStillLoadsPageTwoButIsIncomplete() {
+        pages.start("Steve");
+        page("30.12. 10:00 Steve +$5");
+        page("29.12. 10:00 Steve +$6");
+        ticks(PageManager.DELAY_TICKS + PageManager.TIMEOUT_TICKS);
+        assertEquals("money log 2 Steve", sent.get(1));
+        assertEquals(PageManager.Outcome.INCOMPLETE, pages.outcome());
+        assertEquals(2, pages.transactions().size());
+    }
+
+    @Test
+    void noParallelQueries() {
+        assertTrue(pages.start("Steve"));
+        assertFalse(pages.start("Alex"));
+    }
+
+    @Test
+    void invalidAmount() {
+        assertEquals(TransactionParser.Kind.UNRECOGNIZED, parse("30.12. Steve +$1.2.3").kind());
+    }
+
+    @Test
+    void amountFormats() {
+        assertMoney("13440", parse("30.12. Steve +$13.440").transaction().amount());
+        assertMoney("1234.5", parse("30.12. Steve +$1,234.50").transaction().amount());
+        assertMoney("1234.5", parse("30.12. Steve +1.234,50$").transaction().amount());
+        assertMoney("5000", parse("30.12. Steve +$5k").transaction().amount());
+        assertMoney("1500000", parse("30.12. Steve +$1,5 Mio").transaction().amount());
+    }
+
+    @Test
+    void wrongPlayerIsNotCounted() {
+        assertEquals(TransactionParser.Kind.UNRECOGNIZED, parse("30.12. 10:00 Steve2 +$5").kind());
+        assertEquals(TransactionParser.Kind.OTHER, parse("<Alex> Steve +$5").kind());
+        assertEquals(TransactionParser.Kind.OTHER, parse("Steve hat dir $5 gezahlt.").kind());
+    }
+
+    @Test
+    void direction() {
+        assertEquals(Direction.RECEIVED, parse("30.12. $5 von Steve").transaction().direction());
+        assertEquals(Direction.SENT, parse("30.12. $5 an Steve").transaction().direction());
+        assertEquals(Direction.RECEIVED, TransactionParser.parse("30.12. Steve $5", GREEN, "Steve").transaction().direction());
+        assertEquals(Direction.SENT, TransactionParser.parse("30.12. Steve $5", RED, "Steve").transaction().direction());
+        assertEquals(TransactionParser.Kind.UNRECOGNIZED, parse("30.12. Steve $5").kind());
+        assertEquals(TransactionParser.Kind.UNRECOGNIZED, TransactionParser.parse("30.12. Steve +$5", RED, "Steve").kind());
+    }
+
+    @Test
+    void largeAmountsStayExact() {
+        pages.start("Steve");
+        page("Seite 1/1", "30.12. 10:00 Steve +$999999999999999999,99", "30.12. 10:01 Steve -$0,01");
+        assertMoney("999999999999999999.98", MoneyCalculator.calculate(pages.transactions()).net());
+    }
+}
