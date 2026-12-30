@@ -103,10 +103,10 @@ public class MoneyLogClient implements ClientModInitializer {
             }
         }
         double net = received - sent;
-        client.player.displayClientMessage(Component.literal("§6[MoneyLog] §fErgebnis für §e" + target), false);
-        client.player.displayClientMessage(Component.literal("§cDu bezahlt: §f" + money(sent) + "   §aErhalten: §f" + money(received)), false);
-        client.player.displayClientMessage(Component.literal("§eDifferenz: §f" + money(net) + "   §7Erkannte Einträge: " + matched), false);
-        client.player.displayClientMessage(Component.literal("§8Hinweis: Falls die Summen nicht stimmen, brauche ich einen Screenshot der /money log-Ausgabe zur Parser-Anpassung."), false);
+        client.gui.getChat().addMessage(Component.literal("§6[MoneyLog] §fErgebnis für §e" + target));
+        client.gui.getChat().addMessage(Component.literal("§cDu bezahlt: §f" + money(sent) + "   §aErhalten: §f" + money(received)));
+        client.gui.getChat().addMessage(Component.literal("§eDifferenz: §f" + money(net) + "   §7Erkannte Einträge: " + matched));
+        client.gui.getChat().addMessage(Component.literal("§8Hinweis: Falls die Summen nicht stimmen, brauche ich einen Screenshot der /money log-Ausgabe zur Parser-Anpassung."));
     }
 
     private static String money(double value) {
