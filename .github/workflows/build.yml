@@ -1,7 +1,7 @@
 name: Build HugoSMP MoneyLog
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/client-build ]
   workflow_dispatch:
 
 permissions:
