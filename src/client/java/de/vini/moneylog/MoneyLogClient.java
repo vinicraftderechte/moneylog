@@ -1,6 +1,7 @@
 package de.vini.moneylog;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import de.vini.moneylog.core.ChatLines;
 import de.vini.moneylog.core.MoneyCalculator;
 import de.vini.moneylog.core.PageManager;
 import de.vini.moneylog.core.TransactionParser;
@@ -42,11 +43,12 @@ public class MoneyLogClient implements ClientModInitializer {
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (overlay || !pages.isRunning()) return;
-            TransactionParser.Color color = amountColor(message);
-            for (String line : message.getString().split("\n")) {
-                if (line.startsWith("[MoneyLog]") || TransactionParser.clean(line).startsWith("[MoneyLog]")) continue;
-                TransactionParser.Result result = TransactionParser.parse(line, color, pages.target());
-                debug.add("Seite " + pages.page() + " | " + result.kind() + " | " + color + " | " + line);
+            List<ChatLines.Segment> segments = new ArrayList<>();
+            collect(message, null, segments);
+            for (ChatLines.Line line : ChatLines.split(segments)) {
+                if (TransactionParser.clean(line.text()).startsWith("[MoneyLog]")) continue;
+                TransactionParser.Result result = TransactionParser.parse(line.text(), line.color(), pages.target());
+                debug.add("Seite " + pages.page() + " | " + result.kind() + " | " + line.color() + " | " + line.text());
                 pages.accept(result);
             }
         });
@@ -115,21 +117,11 @@ public class MoneyLogClient implements ClientModInitializer {
         }
     }
 
-    /** Farbe des Textteils mit dem Betrag: grün = Eingang, rot = Ausgang. */
-    private static TransactionParser.Color amountColor(Component message) {
-        TransactionParser.Color own = TransactionParser.Color.NONE;
-        TextColor color = message.getStyle().getColor();
-        String text = message.plainCopy().getString();
-        if (color != null && text.matches("(?s).*\\d.*") && (text.contains("$") || text.contains("+") || text.contains("-"))) {
-            int rgb = color.getValue();
-            if (rgb == 0x55FF55 || rgb == 0x00AA00) own = TransactionParser.Color.GREEN;
-            if (rgb == 0xFF5555 || rgb == 0xAA0000) own = TransactionParser.Color.RED;
-        }
-        for (Component part : message.getSiblings()) {
-            TransactionParser.Color found = amountColor(part);
-            if (found != TransactionParser.Color.NONE) own = found;
-        }
-        return own;
+    /** Sammelt alle Textteile mit ihrer Farbe. Unterteile erben die Farbe vom Oberteil. */
+    private static void collect(Component part, TextColor inherited, List<ChatLines.Segment> out) {
+        TextColor color = part.getStyle().getColor() != null ? part.getStyle().getColor() : inherited;
+        out.add(new ChatLines.Segment(part.plainCopy().getString(), color == null ? null : color.getValue()));
+        for (Component child : part.getSiblings()) collect(child, color, out);
     }
 
     private static String money(BigDecimal value) {

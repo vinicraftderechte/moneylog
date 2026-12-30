@@ -30,12 +30,20 @@ public final class TransactionParser {
                     + "|\\$\\s?([+\\-−])\\s?" + NUMBER
                     + "|(?<![\\p{L}\\d_.,])([+\\-−])" + NUMBER + "(?![\\p{L}\\d_])");
 
+    // Echtes HugoSMP-Format: [30.12.26] (17:12) Name » Name - $35.751.256
+    // Der Strich ist nur ein Trenner. Die Richtung steht allein in der Farbe des Betrags.
+    private static final Pattern LOG_LINE = Pattern.compile(
+            "^\\[(\\d{1,2}\\.\\d{1,2}\\.\\d{2,4})]\\s*\\((\\d{1,2}:\\d{2}(?::\\d{2})?)\\)\\s*"
+                    + "(\\.?\\w+)\\s*[^\\w\\s$]{1,3}\\s*(\\.?\\w+)\\s*[-–—−:|]\\s*[+\\-−]?\\s*\\$\\s*" + NUMBER + "$");
+
     public static String clean(String text) {
         return text.replaceAll("§.", "").trim();
     }
 
     public static Result parse(String raw, Color color, String target) {
         String line = clean(raw);
+        Matcher log = LOG_LINE.matcher(line);
+        if (log.matches()) return logLine(log, color, target, line);
         // Spielerchat und eigene Meldungen nie auswerten
         if (line.isEmpty() || line.startsWith("<") || line.startsWith("[MoneyLog]")
                 || line.contains("»") || line.contains("[Nachricht]")) {
@@ -80,6 +88,14 @@ public final class TransactionParser {
         if (severalAmounts || value == null || directions.size() != 1) return result(Kind.UNRECOGNIZED, line);
         Transaction t = new Transaction(date, time, directions.iterator().next(), value, line);
         return new Result(Kind.ENTRY, t, 0, 0, line);
+    }
+
+    private static Result logLine(Matcher log, Color color, String target, String line) {
+        boolean mentioned = log.group(3).equalsIgnoreCase(target) || log.group(4).equalsIgnoreCase(target);
+        BigDecimal value = toNumber(log.group(5), log.group(6));
+        if (!mentioned || value == null || color == Color.NONE) return result(Kind.UNRECOGNIZED, line);
+        Direction direction = color == Color.GREEN ? Direction.RECEIVED : Direction.SENT;
+        return new Result(Kind.ENTRY, new Transaction(log.group(1), log.group(2), direction, value, line), 0, 0, line);
     }
 
     /** Sammelt alle Hinweise auf die Richtung. Widersprechen sie sich, zählt die Zeile nicht. */

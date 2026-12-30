@@ -41,6 +41,28 @@ class MoneyLogTest {
         assertEquals(0, new BigDecimal(expected).compareTo(actual), () -> "war " + actual);
     }
 
+    /** Format nach echtem HugoSMP-Screenshot. */
+    @Test
+    void realHugoFormat() {
+        String line = "[30.12.26] (17:12) ViniMiner2 » ViniMiner - $35.751.256";
+        Transaction in = TransactionParser.parse(line, GREEN, "ViniMiner").transaction();
+        assertEquals(Direction.RECEIVED, in.direction());
+        assertMoney("35751256", in.amount());
+        assertEquals(Direction.SENT, TransactionParser.parse(line, RED, "ViniMiner").transaction().direction());
+        assertEquals(TransactionParser.Kind.UNRECOGNIZED, TransactionParser.parse(line, NONE, "ViniMiner").kind());
+    }
+
+    @Test
+    void colorPerLine() {
+        List<ChatLines.Line> lines = ChatLines.split(List.of(
+                new ChatLines.Segment("[x] - ", null), new ChatLines.Segment("$2", 0xFF5555),
+                new ChatLines.Segment("\n[y] - ", null), new ChatLines.Segment("$8.000", 0x55FF55),
+                new ChatLines.Segment("\n[z] - §a$620", null)));
+        assertEquals(RED, lines.get(0).color());
+        assertEquals(GREEN, lines.get(1).color());
+        assertEquals(GREEN, lines.get(2).color());
+    }
+
     @Test
     void onePage() {
         pages.start("Steve");
