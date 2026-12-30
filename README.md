@@ -6,7 +6,7 @@ Client-Mod (Fabric) für Minecraft 26.2.
 > Diese Mod steht nicht auf der Liste und schickt Befehle automatisch. Ein Bann ist möglich.
 
 ## Befehle
-- `/moneylog Spielername` – alle Seiten abrufen und zusammenrechnen
+- `/moneylog mit Spielername` oder `/moneylog Spielername` – alle Seiten abrufen und zusammenrechnen
 - `/moneylog stop` – abbrechen
 - `/moneylog config` – Einstellungen (auch über Mod Menu)
 - `/moneylog verlauf` – die letzten 10 Ergebnisse

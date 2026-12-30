@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
 
@@ -64,6 +65,14 @@ public class MoneyLogClient implements ClientModInitializer {
                     history();
                     return 1;
                 }))
+                .then(ClientCommands.literal("mit")
+                    .then(ClientCommands.argument("spieler", StringArgumentType.word())
+                        // Vorschau: Namen der Spieler, die gerade online sind
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getOnlinePlayerNames(), builder))
+                        .executes(ctx -> {
+                            command(StringArgumentType.getString(ctx, "spieler"));
+                            return 1;
+                        })))
                 .then(ClientCommands.argument("spieler", StringArgumentType.word())
                     .executes(ctx -> {
                         command(StringArgumentType.getString(ctx, "spieler"));
