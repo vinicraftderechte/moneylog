@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "hugosmp_moneylog",
+  "version": "${version}",
+  "name": "HugoSMP MoneyLog",
+  "description": "Summarizes HugoSMP money log transactions for a player.",
+  "authors": ["Vini"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["de.vini.moneylog.MoneyLogClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
