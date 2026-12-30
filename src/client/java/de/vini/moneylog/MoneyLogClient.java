@@ -123,6 +123,7 @@ public class MoneyLogClient implements ClientModInitializer {
             say("§cDie Mod ist ausgeschaltet. Einschalten: /moneylog config");
             return;
         }
+        pages.setServer(settings.server);
         pages.configure(settings.maxPages, settings.pageDelaySeconds);
         if (!pages.start(argument)) {
             say("§cEs läuft schon eine Abfrage. Abbrechen mit /moneylog stop");

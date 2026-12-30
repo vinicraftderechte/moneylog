@@ -4,6 +4,19 @@ import java.math.BigDecimal;
 
 /** Alle Einstellungen der Mod. Wird als JSON gespeichert. */
 public class Settings {
+    /** Jeder Server hat eigene Befehle. Neue Server kommen hier dazu (plus passender Parser). */
+    public enum Server {
+        HUGOSMP("HugoSMP", "money log %d %s");
+
+        public final String title;
+        public final String logCommand; // %d = Seite, %s = Spieler
+
+        Server(String title, String logCommand) {
+            this.title = title;
+            this.logCommand = logCommand;
+        }
+    }
+
     public enum Display { BEIDES, NUR_CHAT, NUR_OVERLAY }
     public enum Position { OBEN_LINKS, OBEN_MITTE, OBEN_RECHTS, MITTE_LINKS, MITTE_RECHTS }
     public enum Basis { BEKOMMEN, PLUS }
@@ -17,6 +30,7 @@ public class Settings {
     }
 
     public boolean enabled = true;
+    public Server server = Server.HUGOSMP;
     public Display display = Display.BEIDES;
     public Position position = Position.OBEN_RECHTS;
     public int durationSeconds = 10;
@@ -45,6 +59,7 @@ public class Settings {
     /** Repariert fehlende oder unsinnige Werte aus der Datei. */
     public Settings fix() {
         Settings d = new Settings();
+        if (server == null) server = d.server;
         if (display == null) display = d.display;
         if (position == null) position = d.position;
         if (basis == null) basis = d.basis;

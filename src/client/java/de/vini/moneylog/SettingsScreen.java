@@ -45,6 +45,7 @@ public class SettingsScreen extends Screen {
 
         if (tab == 0) {
             toggle("Mod an", s.enabled, v -> s.enabled = v);
+            choice("Server", List.of(Settings.Server.values()), s.server, v -> v.title, v -> s.server = v);
             choice("Anzeige", List.of(Settings.Display.values()), s.display, v -> text(v.name()), v -> s.display = v);
             toggle("Ton", s.sound, v -> s.sound = v);
             choice("Lautstärke", List.of(0, 25, 50, 75, 100), s.volume, v -> v + " %", v -> s.volume = v);

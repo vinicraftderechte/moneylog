@@ -33,6 +33,11 @@ public final class PageManager {
     private int duplicateLines;
     private int maxPages;
     private int delayTicks = DELAY_TICKS;
+    private String logCommand = Settings.Server.HUGOSMP.logCommand;
+
+    public void setServer(Settings.Server server) {
+        this.logCommand = server.logCommand;
+    }
 
     /** maxPages 0 = alle Seiten. Die Pause ist nie kürzer als DELAY_TICKS. */
     public void configure(int maxPages, double delaySeconds) {
@@ -73,7 +78,7 @@ public final class PageManager {
             pageLines.clear();
             pageEntries.clear();
             pageUnknown.clear();
-            return "money log " + page + " " + target;
+            return String.format(logCommand, page, target);
         }
         if (state == State.WAITING_FOR_REPLY) {
             ticks++;
