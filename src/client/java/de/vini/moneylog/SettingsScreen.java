@@ -66,6 +66,7 @@ public class SettingsScreen extends Screen {
             choice("Hintergrund", List.of(0, 30, 50, 70, 90, 100), s.opacity, v -> v + " %", v -> s.opacity = v);
             toggle("Fortschritt zeigen", s.progress, v -> s.progress = v);
             toggle("Animationen", s.animations, v -> s.animations = v);
+            toggle("Zahlen reinfliegen", s.flyIn, v -> s.flyIn = v);
             choice("Animation nach", List.of(Settings.Basis.values()), s.basis, v -> text(v.name()), v -> s.basis = v);
         } else if (tab == 2) {
             List<Settings.Tint> tints = List.of(Settings.Tint.values());

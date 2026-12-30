@@ -26,6 +26,7 @@ public class Settings {
     public boolean progress = true;
     public boolean copyButton = true;
     public boolean animations = true;
+    public boolean flyIn = true;           // Zahlen fliegen rein
     public Basis basis = Basis.BEKOMMEN;
     public long[] tiers = {1_000_000L, 50_000_000L, 100_000_000L, 500_000_000L, 1_000_000_000L};
     public int scale = 100;                // Prozent

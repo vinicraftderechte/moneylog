@@ -20,6 +20,9 @@ public final class ResultOverlay {
     private static final String[] TITLES = {"Fertig", "Herzlichen Glückwunsch!", "WOW, richtig viel Geld!",
             "FEUERWERK! Mega!", "GELDREGEN!", "MILLIARDÄR!!!"};
     private static final long ANIMATION_MS = 6000;
+    private static final long FLY_MS = 450;       // Flugzeit einer Zeile
+    private static final long FLY_DELAY_MS = 250; // Abstand zwischen den Zeilen
+    private static final long DONE = Long.MAX_VALUE;
 
     private static ResultData result;
     private static long shownAt;
@@ -64,7 +67,7 @@ public final class ResultOverlay {
         Settings s = Storage.settings();
         Font font = Minecraft.getInstance().font;
         if (progressText != null && s.progress) {
-            panel(graphics, font, s, List.of(new Row(progressText, 0xFFFFFFFF)));
+            panel(graphics, font, s, List.of(new Row(progressText, 0xFFFFFFFF)), DONE);
             return;
         }
         if (result == null) return;
@@ -74,7 +77,7 @@ public final class ResultOverlay {
             return;
         }
         if (s.animations && tier > 0 && age < ANIMATION_MS) animate(graphics, font, age);
-        if (s.display != Settings.Display.NUR_CHAT) panel(graphics, font, s, rows(s, age));
+        if (s.display != Settings.Display.NUR_CHAT) panel(graphics, font, s, rows(s, age), s.flyIn ? age : DONE);
     }
 
     private static List<Row> rows(Settings s, long age) {
@@ -93,7 +96,7 @@ public final class ResultOverlay {
         return rows;
     }
 
-    private static void panel(GuiGraphicsExtractor graphics, Font font, Settings s, List<Row> rows) {
+    private static void panel(GuiGraphicsExtractor graphics, Font font, Settings s, List<Row> rows, long age) {
         int width = 0;
         for (Row row : rows) width = Math.max(width, font.width(row.text()));
         width += 10;
@@ -114,10 +117,20 @@ public final class ResultOverlay {
         graphics.pose().translate(x, y);
         graphics.pose().scale(scale, scale);
         graphics.fill(0, 0, width, height, (s.opacity * 255 / 100) << 24);
+        // Zeilen fliegen von der näheren Bildschirmseite herein
+        boolean fromLeft = s.position == Settings.Position.OBEN_LINKS || s.position == Settings.Position.MITTE_LINKS;
+        float distance = fromLeft ? -(x / scale + width) : (screenWidth - x) / scale;
         int rowY = 5;
+        int index = 0;
         for (Row row : rows) {
-            graphics.text(font, row.text(), 5, rowY, row.color());
+            long t = age == DONE ? FLY_MS : age - index * FLY_DELAY_MS;
+            if (t > 0) {
+                float progress = Math.min(1f, t / (float) FLY_MS);
+                float rest = (1 - progress) * (1 - progress) * (1 - progress); // bremst am Ende ab
+                graphics.text(font, row.text(), 5 + Math.round(distance * rest), rowY, row.color());
+            }
             rowY += 11;
+            index++;
         }
         graphics.pose().popMatrix();
     }

@@ -1,4 +1,4 @@
-# HugoSMP MoneyLog 1.2
+# HugoSMP MoneyLog 1.21
 
 Client-Mod (Fabric) für Minecraft 26.2.
 
