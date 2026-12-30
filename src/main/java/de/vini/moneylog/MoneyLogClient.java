@@ -3,7 +3,7 @@ package de.vini.moneylog;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -16,7 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MoneyLogClient implements ClientModInitializer {
-    private static final Pattern AMOUNT = Pattern.compile("(?i)(?:€|\\$)?\\s*([0-9][0-9.,]*)\\s*(?:coins?|geld|€|\\$)?");
+    private static final Pattern AMOUNT = Pattern.compile("(?i)(?:€|\\\\$)?\\\\s*([0-9][0-9.,]*)\\\\s*(?:coins?|geld|€|\\\\$)?");
     private static final List<String> captured = new ArrayList<>();
     private static String target = "";
     private static int page = 0;
@@ -26,10 +26,11 @@ public class MoneyLogClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-            dispatcher.register(ClientCommandManager.literal("moneylog")
-                .then(ClientCommandManager.argument("spieler", StringArgumentType.word())
+            dispatcher.register(ClientCommands.literal("moneylog")
+                .then(ClientCommands.argument("spieler", StringArgumentType.word())
                     .executes(ctx -> {
                         start(StringArgumentType.getString(ctx, "spieler"));
+                        ctx.getSource().sendFeedback(Component.literal("§6[MoneyLog] §fLese Transaktionsseiten für §e" + target + "§f..."));
                         return 1;
                     }))
             )
@@ -66,14 +67,13 @@ public class MoneyLogClient implements ClientModInitializer {
         page = 0;
         running = true;
         waitTicks = 1;
-        client.player.displayClientMessage(Component.literal("§6[MoneyLog] §fLese Transaktionsseiten für §e" + target + "§f..."), false);
     }
 
     private static void sendPage(Minecraft client) {
         if (client.player == null || client.getConnection() == null) return;
         String command = "money log " + target + (page == 1 ? "" : " " + page);
         client.getConnection().sendCommand(command);
-        waitTicks = 100; // 5 seconds at 20 TPS
+        waitTicks = 100;
     }
 
     private static void finish(Minecraft client) {
@@ -103,10 +103,10 @@ public class MoneyLogClient implements ClientModInitializer {
             }
         }
         double net = received - sent;
-        client.player.displayClientMessage(Component.literal("§6[MoneyLog] §fErgebnis für §e" + target), false);
-        client.player.displayClientMessage(Component.literal("§cDu bezahlt: §f" + money(sent) + "   §aErhalten: §f" + money(received)), false);
-        client.player.displayClientMessage(Component.literal("§eDifferenz: §f" + money(net) + "   §7Erkannte Einträge: " + matched), false);
-        client.player.displayClientMessage(Component.literal("§8Hinweis: Falls die Summen nicht stimmen, brauche ich einen Screenshot des /money log-Ausgabeformats zur Parser-Anpassung."), false);
+        client.gui.getChat().addMessage(Component.literal("§6[MoneyLog] §fErgebnis für §e" + target));
+        client.gui.getChat().addMessage(Component.literal("§cDu bezahlt: §f" + money(sent) + "   §aErhalten: §f" + money(received)));
+        client.gui.getChat().addMessage(Component.literal("§eDifferenz: §f" + money(net) + "   §7Erkannte Einträge: " + matched));
+        client.gui.getChat().addMessage(Component.literal("§8Hinweis: Falls die Summen nicht stimmen, brauche ich einen Screenshot der /money log-Ausgabe zur Parser-Anpassung."));
     }
 
     private static String money(double value) {
