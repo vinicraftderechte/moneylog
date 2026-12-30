@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
-version = "${project.mod_version}+${project.minecraft_version}"
+version = project.mod_version
 group = project.maven_group
 
 base {
@@ -19,7 +19,12 @@ loom {
     }
 }
 
+repositories {
+    maven { url = "https://api.modrinth.com/maven" }
+}
+
 dependencies {
+    implementation "maven.modrinth:modmenu:${project.modmenu_version}"
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"

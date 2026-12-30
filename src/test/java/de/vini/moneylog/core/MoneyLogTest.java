@@ -181,4 +181,43 @@ class MoneyLogTest {
         page("Seite 1/1", "30.12. 10:00 Steve +$999999999999999999,99", "30.12. 10:01 Steve -$0,01");
         assertMoney("999999999999999999.98", MoneyCalculator.calculate(pages.transactions()).net());
     }
+
+    @Test
+    void pageLimitStopsAndSaysSo() {
+        pages.configure(2, 1.5);
+        pages.start("Steve");
+        page("Seite 1/5", "30.12. 10:00 Steve +$1");
+        page("Seite 2/5", "29.12. 10:00 Steve +$1");
+        ticks(PageManager.DELAY_TICKS * 3);
+        assertEquals(2, sent.size());
+        assertEquals(PageManager.Outcome.INCOMPLETE, pages.outcome());
+    }
+
+    @Test
+    void animationTiers() {
+        Settings settings = new Settings();
+        assertEquals(0, settings.tier(new BigDecimal("999999")));
+        assertEquals(1, settings.tier(new BigDecimal("1000000")));
+        assertEquals(3, settings.tier(new BigDecimal("100000000")));
+        assertEquals(5, settings.tier(new BigDecimal("2000000000")));
+    }
+
+    @Test
+    void moneyTextAndTestInput() {
+        assertEquals("$93.367.202", Money.format(new BigDecimal("93367202"), false));
+        assertEquals("$93,3 Mio", Money.format(new BigDecimal("93367202"), true));
+        assertMoney("1000000000", Money.parse("1b"));
+        assertMoney("1500000", Money.parse("1,5mio"));
+        assertEquals(null, Money.parse("abc"));
+    }
+
+    @Test
+    void brokenSettingsAreRepaired() {
+        Settings settings = new Settings();
+        settings.display = null;
+        settings.pageDelaySeconds = 0;
+        settings.fix();
+        assertEquals(Settings.Display.BEIDES, settings.display);
+        assertTrue(settings.pageDelaySeconds >= 1.5);
+    }
 }

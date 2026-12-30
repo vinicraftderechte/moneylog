@@ -1,0 +1,75 @@
+package de.vini.moneylog.core;
+
+import java.math.BigDecimal;
+
+/** Alle Einstellungen der Mod. Wird als JSON gespeichert. */
+public class Settings {
+    public enum Display { BEIDES, NUR_CHAT, NUR_OVERLAY }
+    public enum Position { OBEN_LINKS, OBEN_MITTE, OBEN_RECHTS, MITTE_LINKS, MITTE_RECHTS }
+    public enum Basis { BEKOMMEN, PLUS }
+    public enum Tint {
+        GRUEN(0xFF55FF55), ROT(0xFFFF5555), GELB(0xFFFFFF55), GOLD(0xFFFFAA00),
+        BLAU(0xFF55AAFF), PINK(0xFFFF77DD), WEISS(0xFFFFFFFF);
+
+        public final int argb;
+
+        Tint(int argb) { this.argb = argb; }
+    }
+
+    public boolean enabled = true;
+    public Display display = Display.BEIDES;
+    public Position position = Position.OBEN_RECHTS;
+    public int durationSeconds = 10;
+    public boolean sound = true;
+    public int volume = 100;               // Prozent
+    public boolean shortNumbers = false;
+    public boolean progress = true;
+    public boolean copyButton = true;
+    public boolean animations = true;
+    public Basis basis = Basis.BEKOMMEN;
+    public long[] tiers = {1_000_000L, 50_000_000L, 100_000_000L, 500_000_000L, 1_000_000_000L};
+    public int scale = 100;                // Prozent
+    public int opacity = 70;               // Prozent
+    public Tint colorReceived = Tint.GRUEN;
+    public Tint colorSent = Tint.ROT;
+    public Tint colorNet = Tint.GELB;
+    public boolean showName = true;
+    public boolean showReceived = true;
+    public boolean showSent = true;
+    public boolean showNet = true;
+    public boolean showCount = false;
+    public int maxPages = 0;               // 0 = alle
+    public double pageDelaySeconds = 1.5;
+
+    /** Repariert fehlende oder unsinnige Werte aus der Datei. */
+    public Settings fix() {
+        Settings d = new Settings();
+        if (display == null) display = d.display;
+        if (position == null) position = d.position;
+        if (basis == null) basis = d.basis;
+        if (colorReceived == null) colorReceived = d.colorReceived;
+        if (colorSent == null) colorSent = d.colorSent;
+        if (colorNet == null) colorNet = d.colorNet;
+        if (tiers == null || tiers.length != d.tiers.length) tiers = d.tiers;
+        durationSeconds = clamp(durationSeconds, 3, 60);
+        volume = clamp(volume, 0, 100);
+        scale = clamp(scale, 50, 200);
+        opacity = clamp(opacity, 0, 100);
+        maxPages = Math.max(0, maxPages);
+        pageDelaySeconds = Math.max(1.5, Math.min(10, pageDelaySeconds));
+        return this;
+    }
+
+    /** 0 = keine Stufe, 1 bis 5 = höchste erreichte Stufe. */
+    public int tier(BigDecimal amount) {
+        int tier = 0;
+        for (int i = 0; i < tiers.length; i++) {
+            if (tiers[i] > 0 && amount.compareTo(BigDecimal.valueOf(tiers[i])) >= 0) tier = i + 1;
+        }
+        return tier;
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

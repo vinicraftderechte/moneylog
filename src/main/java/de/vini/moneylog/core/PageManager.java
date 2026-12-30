@@ -31,6 +31,14 @@ public final class PageManager {
     private final List<String> pageUnknown = new ArrayList<>();
     private List<String> previousPage = List.of();
     private int duplicateLines;
+    private int maxPages;
+    private int delayTicks = DELAY_TICKS;
+
+    /** maxPages 0 = alle Seiten. Die Pause ist nie kürzer als DELAY_TICKS. */
+    public void configure(int maxPages, double delaySeconds) {
+        this.maxPages = Math.max(0, maxPages);
+        this.delayTicks = Math.max(DELAY_TICKS, (int) Math.round(delaySeconds * 20));
+    }
 
     public boolean start(String player) {
         if (isRunning()) return false;
@@ -40,7 +48,7 @@ public final class PageManager {
         problem = null;
         page = 1;
         totalPages = 0;
-        ticks = DELAY_TICKS;
+        ticks = delayTicks;
         duplicateLines = 0;
         previousPage = List.of();
         transactions.clear();
@@ -55,7 +63,7 @@ public final class PageManager {
     /** Gibt den Befehl zurück (ohne /), der jetzt gesendet werden soll, sonst null. */
     public String tick() {
         if (state == State.WAITING_TO_SEND) {
-            if (++ticks < DELAY_TICKS) return null;
+            if (++ticks < delayTicks) return null;
             state = State.WAITING_FOR_REPLY;
             ticks = 0;
             quiet = 0;
@@ -126,6 +134,8 @@ public final class PageManager {
 
         if (totalPages > 0 && page >= totalPages) {
             finish(Outcome.COMPLETE, null);
+        } else if (maxPages > 0 && page >= maxPages) {
+            finish(Outcome.INCOMPLETE, "Seitenlimit: nur " + page + (totalPages > 0 ? " von " + totalPages : "") + " Seiten gelesen");
         } else {
             page++;
             state = State.WAITING_TO_SEND;

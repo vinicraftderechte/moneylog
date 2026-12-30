@@ -1,6 +1,13 @@
 package de.vini.moneylog;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import de.vini.moneylog.core.Money;
+import de.vini.moneylog.core.Settings;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.resources.Identifier;
 import de.vini.moneylog.core.ChatLines;
 import de.vini.moneylog.core.MoneyCalculator;
 import de.vini.moneylog.core.PageManager;
@@ -20,26 +27,56 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public class MoneyLogClient implements ClientModInitializer {
     private final PageManager pages = new PageManager();
     private final List<String> debug = new ArrayList<>();
     private int announcedPage;
+    private boolean openSettings;
 
     @Override
     public void onInitializeClient() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+        ResultOverlay.register();
+        KeyMapping.Category category = KeyMapping.Category.register(
+                Identifier.fromNamespaceAndPath("hugosmp_moneylog", "main"));
+        KeyMapping stopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.stop",
+                InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
+        KeyMapping lastKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.last",
+                InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (stopKey.consumeClick()) command("stop");
+            while (lastKey.consumeClick()) showLast();
+        });
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(ClientCommands.literal("moneylog")
+                .then(ClientCommands.literal("stop").executes(ctx -> {
+                    command("stop");
+                    return 1;
+                }))
+                .then(ClientCommands.literal("config").executes(ctx -> {
+                    openSettings = true;
+                    return 1;
+                }))
+                .then(ClientCommands.literal("verlauf").executes(ctx -> {
+                    history();
+                    return 1;
+                }))
                 .then(ClientCommands.argument("spieler", StringArgumentType.word())
                     .executes(ctx -> {
                         command(StringArgumentType.getString(ctx, "spieler"));
                         return 1;
-                    }))));
+                    })));
+            dispatcher.register(ClientCommands.literal("test")
+                .then(ClientCommands.literal("moneylog")
+                    .then(ClientCommands.argument("betrag", StringArgumentType.greedyString())
+                        .executes(ctx -> {
+                            test(StringArgumentType.getString(ctx, "betrag"));
+                            return 1;
+                        }))));
+        });
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (overlay || !pages.isRunning()) return;
@@ -55,12 +92,16 @@ public class MoneyLogClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> pages.cancel());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            pages.cancel();
+            ResultOverlay.progress(null);
+        });
     }
 
     private void command(String argument) {
         if (argument.equalsIgnoreCase("stop")) {
             pages.cancel();
+            ResultOverlay.progress(null);
             say("§eAbfrage abgebrochen.");
             return;
         }
@@ -68,23 +109,35 @@ public class MoneyLogClient implements ClientModInitializer {
             say("§cDas ist kein gültiger Spielername.");
             return;
         }
+        Settings settings = Storage.settings();
+        if (!settings.enabled) {
+            say("§cDie Mod ist ausgeschaltet. Einschalten: /moneylog config");
+            return;
+        }
+        pages.configure(settings.maxPages, settings.pageDelaySeconds);
         if (!pages.start(argument)) {
             say("§cEs läuft schon eine Abfrage. Abbrechen mit /moneylog stop");
             return;
         }
         debug.clear();
         announcedPage = 0;
-        say("Starte Transaktionsabfrage für " + argument + " ...");
+        if (chat()) say("Starte Transaktionsabfrage für " + argument + " ...");
     }
 
     private void tick(Minecraft client) {
+        if (openSettings) {
+            openSettings = false;
+            client.setScreenAndShow(new SettingsScreen(null));
+        }
         if (client.player == null || client.getConnection() == null) return;
         if (pages.isRunning()) {
             String command = pages.tick();
             if (command != null) {
                 if (announcedPage != pages.page()) {
                     announcedPage = pages.page();
-                    say("Lade Seite " + pages.page() + (pages.totalPages() > 0 ? " von " + pages.totalPages() : "") + " ...");
+                    String progress = "Lade Seite " + pages.page() + (pages.totalPages() > 0 ? " von " + pages.totalPages() : "") + " ...";
+                    if (chat()) say(progress);
+                    ResultOverlay.progress(progress);
                 }
                 client.getConnection().sendCommand(command);
             }
@@ -96,24 +149,77 @@ public class MoneyLogClient implements ClientModInitializer {
     }
 
     private void report() {
+        ResultOverlay.progress(null);
         MoneyCalculator.Totals totals = MoneyCalculator.calculate(pages.transactions());
-        if (pages.outcome() == PageManager.Outcome.COMPLETE) {
-            say("§aAlle Seiten verarbeitet.");
-        } else {
-            say("§cACHTUNG, Ergebnis unvollständig oder ungeprüft: " + pages.problem());
-        }
-        say("§6Ergebnis für §e" + pages.target());
-        say("§cDu bezahlt: §f" + money(totals.sent()));
-        say("§aErhalten: §f" + money(totals.received()));
-        say("§eDifferenz: §f" + (totals.net().signum() > 0 ? "+" : "") + money(totals.net()));
-        say("Erkannte Transaktionen: " + totals.count());
-        say("Nicht erkannte Transaktionen: " + pages.unrecognized().size());
-        if (!pages.unrecognized().isEmpty()) say("§cDie nicht erkannten Zeilen sind NICHT mitgerechnet.");
+        String warning = null;
+        if (pages.outcome() != PageManager.Outcome.COMPLETE) warning = pages.problem();
+        else if (!pages.unrecognized().isEmpty()) warning = pages.unrecognized().size() + " Zeile(n) nicht erkannt und NICHT mitgerechnet";
+        ResultData result = new ResultData(pages.target(), totals.received(), totals.sent(), totals.count(), warning);
+
+        // Warnungen kommen immer in den Chat, auch bei "nur Overlay"
+        if (warning != null) say("§cACHTUNG, Ergebnis unvollständig: " + warning);
         if (pages.duplicateLines() > 0) say("§e" + pages.duplicateLines() + " gleiche Zeile(n) auf mehreren Seiten. Bitte prüfen.");
+        if (chat()) printResult(result);
+        ResultOverlay.show(result);
+        Storage.addHistory(result);
         try {
             Files.write(FabricLoader.getInstance().getGameDir().resolve("moneylog-debug.txt"), debug, StandardCharsets.UTF_8);
         } catch (IOException e) {
             say("§cDebug-Datei konnte nicht gespeichert werden.");
+        }
+    }
+
+    private static boolean chat() {
+        return Storage.settings().display != Settings.Display.NUR_OVERLAY;
+    }
+
+    private static void printResult(ResultData result) {
+        Settings s = Storage.settings();
+        String received = Money.format(result.received(), s.shortNumbers);
+        String sent = Money.format(result.sent(), s.shortNumbers);
+        String net = (result.net().signum() < 0 ? "Minus: " : "Plus: ") + Money.format(result.net().abs(), s.shortNumbers);
+        say("§6Ergebnis für §e" + result.player());
+        say("§aBekommen: §f" + received);
+        say("§cGezahlt: §f" + sent);
+        say("§e" + net);
+        say("Zahlungen: " + result.count());
+        Minecraft client = Minecraft.getInstance();
+        if (s.copyButton && client.player != null) {
+            String copy = result.player() + " | Bekommen: " + received + " | Gezahlt: " + sent + " | " + net;
+            client.player.sendSystemMessage(Component.literal("§6[MoneyLog] §b§n[Ergebnis kopieren]")
+                    .withStyle(style -> style.withClickEvent(new ClickEvent.CopyToClipboard(copy))));
+        }
+    }
+
+    private void test(String input) {
+        String[] parts = input.trim().split("\\s+");
+        BigDecimal received = Money.parse(parts[0]);
+        BigDecimal sent = parts.length > 1 ? Money.parse(parts[1]) : BigDecimal.ZERO;
+        if (received == null || sent == null || parts.length > 2) {
+            say("§cBeispiel: /test moneylog 100m  oder  /test moneylog 100m 3");
+            return;
+        }
+        ResultData result = new ResultData("TEST", received, sent, 0, null);
+        if (chat()) printResult(result);
+        ResultOverlay.show(result);
+    }
+
+    private void showLast() {
+        List<ResultData> list = Storage.history();
+        if (list.isEmpty()) {
+            say("Noch kein Ergebnis gespeichert.");
+            return;
+        }
+        printResult(list.get(0));
+        ResultOverlay.show(list.get(0));
+    }
+
+    private void history() {
+        List<ResultData> list = Storage.history();
+        if (list.isEmpty()) say("Noch kein Ergebnis gespeichert.");
+        for (ResultData r : list) {
+            say(r.player() + ": " + (r.net().signum() < 0 ? "§cMinus " : "§aPlus ") + Money.format(r.net().abs(), Storage.settings().shortNumbers)
+                    + (r.warning() != null ? " §7(unvollständig)" : ""));
         }
     }
 
@@ -122,10 +228,6 @@ public class MoneyLogClient implements ClientModInitializer {
         TextColor color = part.getStyle().getColor() != null ? part.getStyle().getColor() : inherited;
         out.add(new ChatLines.Segment(part.plainCopy().getString(), color == null ? null : color.getValue()));
         for (Component child : part.getSiblings()) collect(child, color, out);
-    }
-
-    private static String money(BigDecimal value) {
-        return new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.GERMANY)).format(value);
     }
 
     private static void say(String text) {
