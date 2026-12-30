@@ -13,7 +13,6 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 
 import java.io.IOException;
@@ -25,7 +24,6 @@ import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 
 public class MoneyLogClient implements ClientModInitializer {
     private final PageManager pages = new PageManager();
@@ -119,17 +117,19 @@ public class MoneyLogClient implements ClientModInitializer {
 
     /** Farbe des Textteils mit dem Betrag: grün = Eingang, rot = Ausgang. */
     private static TransactionParser.Color amountColor(Component message) {
-        TransactionParser.Color[] found = {TransactionParser.Color.NONE};
-        message.visit((style, text) -> {
-            TextColor color = style.getColor();
-            if (color != null && text.matches("(?s).*\\d.*") && (text.contains("$") || text.contains("+") || text.contains("-"))) {
-                int rgb = color.getValue();
-                if (rgb == 0x55FF55 || rgb == 0x00AA00) found[0] = TransactionParser.Color.GREEN;
-                if (rgb == 0xFF5555 || rgb == 0xAA0000) found[0] = TransactionParser.Color.RED;
-            }
-            return Optional.empty();
-        }, Style.EMPTY);
-        return found[0];
+        TransactionParser.Color own = TransactionParser.Color.NONE;
+        TextColor color = message.getStyle().getColor();
+        String text = message.plainCopy().getString();
+        if (color != null && text.matches("(?s).*\\d.*") && (text.contains("$") || text.contains("+") || text.contains("-"))) {
+            int rgb = color.getValue();
+            if (rgb == 0x55FF55 || rgb == 0x00AA00) own = TransactionParser.Color.GREEN;
+            if (rgb == 0xFF5555 || rgb == 0xAA0000) own = TransactionParser.Color.RED;
+        }
+        for (Component part : message.getSiblings()) {
+            TransactionParser.Color found = amountColor(part);
+            if (found != TransactionParser.Color.NONE) own = found;
+        }
+        return own;
     }
 
     private static String money(BigDecimal value) {
