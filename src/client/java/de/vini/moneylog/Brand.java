@@ -3,7 +3,7 @@ package de.vini.moneylog;
 /** Name und Version an einer Stelle, falls die Mod anders heißen soll. */
 public final class Brand {
     public static final String NAME = "BrokeFriends";
-    public static final String VERSION = "1.21.1";
+    public static final String VERSION = "1.22";
 
     private Brand() {
     }

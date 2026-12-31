@@ -88,13 +88,14 @@ public final class ResultOverlay {
         float scale = s.scale / 100f;
         int screenWidth = graphics.guiWidth();
         int screenHeight = graphics.guiHeight();
+        boolean center = s.position == Settings.Position.MITTE;
         float x = switch (s.position) {
             case OBEN_LINKS, MITTE_LINKS -> 4;
-            case OBEN_MITTE -> (screenWidth - width * scale) / 2;
+            case OBEN_MITTE, MITTE -> (screenWidth - width * scale) / 2;
             default -> screenWidth - width * scale - 4;
         };
         float y = switch (s.position) {
-            case MITTE_LINKS, MITTE_RECHTS -> (screenHeight - height * scale) / 2;
+            case MITTE_LINKS, MITTE_RECHTS, MITTE -> (screenHeight - height * scale) / 2;
             default -> 4;
         };
         graphics.pose().pushMatrix();
@@ -112,7 +113,12 @@ public final class ResultOverlay {
             if (t > 0) {
                 float progress = Math.min(1f, t / (float) FLY_MS);
                 float rest = (1 - progress) * (1 - progress) * (1 - progress); // bremst am Ende ab
-                graphics.text(font, row.text(), 5 + Math.round(distance * rest), rowY, row.color());
+                if (center) {
+                    // von unten in die Mitte schweben
+                    graphics.text(font, row.text(), (width - font.width(row.text())) / 2, rowY + Math.round(60 * rest), row.color());
+                } else {
+                    graphics.text(font, row.text(), 5 + Math.round(distance * rest), rowY, row.color());
+                }
             }
             rowY += 11;
             index++;

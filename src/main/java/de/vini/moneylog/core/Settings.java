@@ -26,7 +26,15 @@ public class Settings {
     }
 
     public enum Display { BEIDES, NUR_CHAT, NUR_OVERLAY }
-    public enum Position { OBEN_LINKS, OBEN_MITTE, OBEN_RECHTS, MITTE_LINKS, MITTE_RECHTS }
+    public enum Position { OBEN_LINKS, OBEN_MITTE, OBEN_RECHTS, MITTE_LINKS, MITTE_RECHTS, MITTE }
+
+    public enum MenuSize {
+        KLEIN(0.6f), MITTEL(0.75f), GROSS(0.95f);
+
+        public final float factor;
+
+        MenuSize(float factor) { this.factor = factor; }
+    }
     public enum Basis { BEKOMMEN, PLUS }
     public enum Tint {
         GRUEN(0xFF55FF55), ROT(0xFFFF5555), GELB(0xFFFFFF55), GOLD(0xFFFFAA00),
@@ -68,6 +76,8 @@ public class Settings {
     public boolean showSent = true;
     public boolean showNet = true;
     public boolean showCount = false;
+    public MenuSize menuSize = MenuSize.MITTEL;
+    public int configVersion = 0;
     public int maxPages = 0;               // 0 = alle
     public double pageDelaySeconds = 1.5;
 
@@ -80,6 +90,12 @@ public class Settings {
         textSize = clamp(textSize, 50, 150);
         if (display == null) display = d.display;
         if (position == null) position = d.position;
+        if (menuSize == null) menuSize = d.menuSize;
+        // Ab 1.22 erscheint das Ergebnis einmalig in der Bildschirmmitte, danach frei wählbar
+        if (configVersion < 2) {
+            position = Position.MITTE;
+            configVersion = 2;
+        }
         if (basis == null) basis = d.basis;
         if (colorReceived == null) colorReceived = d.colorReceived;
         if (colorSent == null) colorSent = d.colorSent;
