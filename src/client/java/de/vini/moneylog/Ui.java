@@ -1,104 +1,70 @@
 package de.vini.moneylog;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
+import java.util.HashMap;
 import java.util.Map;
 
-/** Zeichenhelfer: runde Flächen und die eigenen Pixel-Symbole. */
+/**
+ * Zeichenhelfer. Ecken und Symbole sind vorbereitete Bilder, die genau auf Bildschirmpixel gelegt werden.
+ * Das sieht scharf aus und kostet kaum Leistung.
+ */
 final class Ui {
+    /** Bildschirmpixel pro Menü-Einheit, setzt das Menü vor dem Zeichnen. */
+    static float k = 2;
+
+    private static final Map<String, Identifier> IDS = new HashMap<>();
+
     private Ui() {
     }
 
-    /** Abgerundetes Rechteck mit dünnem Rand. Wird doppelt so fein gezeichnet, damit die Ecken weich sind. */
-    static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int fill, int border) {
+    private static Identifier id(String path) {
+        return IDS.computeIfAbsent(path,
+                p -> Identifier.fromNamespaceAndPath("hugosmp_moneylog", "textures/gui/" + p + ".png"));
+    }
+
+    /** Abgerundete Fläche ohne Rand. */
+    static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int color) {
+        int px = Math.round(x * k);
+        int py = Math.round(y * k);
+        int pw = Math.round((x + w) * k) - px;
+        int ph = Math.round((y + h) * k) - py;
+        int r = Math.max(1, Math.min(72, Math.min(Math.round(radius * k), Math.min(pw, ph) / 2)));
         g.pose().pushMatrix();
-        g.pose().translate(x, y);
-        g.pose().scale(0.5f, 0.5f);
-        int fw = w * 2;
-        int fh = h * 2;
-        int r = Math.min(radius * 2, Math.min(fw, fh) / 2);
-        for (int row = 0; row < fh; row++) {
-            int inset = inset(row, fh, r);
-            boolean edge = row < 2 || row >= fh - 2;
-            if (edge) {
-                g.fill(inset, row, fw - inset, row + 1, border);
-                continue;
-            }
-            // Randbreite an den Rundungen etwas größer, damit keine Lücken entstehen
-            int near = Math.max(inset(row - 1, fh, r), inset(row + 1, fh, r));
-            int side = Math.max(2, near - inset);
-            g.fill(inset, row, inset + side, row + 1, border);
-            g.fill(inset + side, row, fw - inset - side, row + 1, fill);
-            g.fill(fw - inset - side, row, fw - inset, row + 1, border);
-        }
+        g.pose().scale(1 / k, 1 / k);
+        g.fill(px + r, py, px + pw - r, py + ph, color);
+        g.fill(px, py + r, px + r, py + ph - r, color);
+        g.fill(px + pw - r, py + r, px + pw, py + ph - r, color);
+        Identifier circle = id("circle/" + r);
+        corner(g, circle, px, py, 0, 0, r, color);
+        corner(g, circle, px + pw - r, py, r, 0, r, color);
+        corner(g, circle, px, py + ph - r, 0, r, r, color);
+        corner(g, circle, px + pw - r, py + ph - r, r, r, r, color);
         g.pose().popMatrix();
     }
 
-    private static int inset(int row, int height, int r) {
-        int fromEdge = Math.min(row, height - 1 - row);
-        if (fromEdge >= r) return 0;
-        double dy = r - fromEdge - 0.5;
-        return (int) Math.round(r - Math.sqrt(r * (double) r - dy * dy));
+    private static void corner(GuiGraphicsExtractor g, Identifier circle, int x, int y, int u, int v, int r, int color) {
+        g.blit(RenderPipelines.GUI_TEXTURED, circle, x, y, u, v, r, r, r, r, r * 2, r * 2, color);
     }
 
-    /** 10x10 Pixel: # = Hauptfarbe, + = hell, - = dunkel. */
-    private static final Map<String, String[]> ICONS = Map.ofEntries(
-            icon("list", "..........", ".########.", ".#++++++#.", ".#+----+#.", ".#++++++#.", ".#+----+#.", ".#++++++#.", ".#+--+++#.", ".########.", ".........."),
-            icon("coin", "...####...", ".##++++##.", ".#++##++#.", "#++#--#++#", "#++##++++#", "#++++##++#", "#++#--#++#", ".#++##++#.", ".##++++##.", "...####..."),
-            icon("pin", "...####...", "..######..", ".###++###.", ".##++++##.", ".###++###.", "..######..", "...####...", "....##....", "....##....", "...----..."),
-            icon("clock", "...####...", ".##++++##.", ".#++##++#.", "#+++##+++#", "#+++##+++#", "#+++####+#", "#++++++++#", ".#++++++#.", ".##++++##.", "...####..."),
-            icon("size", "####......", "##........", "#.#.......", "#..#......", "....#.....", ".....#....", "......#..#", ".......#.#", "........##", "......####"),
-            icon("back", "##########", "#--------#", "#-++++++-#", "#-++++++-#", "#-++++++-#", "#-++++++-#", "#-++++++-#", "#-++++++-#", "#--------#", "##########"),
-            icon("bar", "..........", "..........", "..........", "##########", "#+++++---#", "#+++++---#", "##########", "..........", "..........", ".........."),
-            icon("chat", "..........", ".########.", "##########", "##+#+#+###", "##########", ".########.", "..###.....", "..##......", "..#.......", ".........."),
-            icon("hash", "...#...#..", "...#...#..", ".########.", "..#...#...", "..#...#...", "..#...#...", "########..", ".#...#....", ".#...#....", ".........."),
-            icon("copy", "...######.", "...#++++#.", ".######+#.", ".#++++#+#.", ".#++++#+#.", ".#++++###.", ".#++++#...", ".#++++#...", ".######...", ".........."),
-            icon("drop", "....##....", "....##....", "...####...", "..######..", ".##+#####.", ".#++#####.", ".#+######.", ".########.", "..######..", "...####..."),
-            icon("tag", "..........", ".#####....", ".#+++##...", ".#+-+++#..", ".#++++++#.", "..#++++++#", "...#++++#.", "....#++#..", ".....##...", ".........."),
-            icon("down", "....##....", "....##....", "....##....", "....##....", ".########.", "..######..", "...####...", "....##....", "..........", "----------"),
-            icon("up", "----------", "..........", "....##....", "...####...", "..######..", ".########.", "....##....", "....##....", "....##....", "....##...."),
-            icon("plus", "....##....", "....##....", "....##....", "....##....", "##########", "##########", "....##....", "....##....", "....##....", "....##...."),
-            icon("count", "..........", "..........", ".......##.", ".......##.", "....##.##.", "....##.##.", ".##.##.##.", ".##.##.##.", "----------", ".........."),
-            icon("spark", "....#.....", ".#..#..#..", "..#.#.#...", "...+++....", "###+++###.", "...+++....", "..#.#.#...", ".#..#..#..", "....#.....", ".........."),
-            icon("power", "....##....", "..#.##.#..", ".##.##.##.", "##..##..##", "##..##..##", "##......##", "##......##", ".##....##.", "..######..", ".........."),
-            icon("fly", "..........", "......####", ".......###", "......####", ".....###.#", "....###...", "...###....", ".-###.....", "--#.......", "-........."),
-            icon("text", "....##....", "...####...", "...#..#...", "..##..##..", "..#....#..", "..######..", ".##....##.", ".#......#.", "###....###", ".........."),
-            icon("sound", "....#.....", "...##..+..", "..###...+.", "#####.+.+.", "#####.+.+.", "#####.+.+.", "..###...+.", "...##..+..", "....#.....", ".........."),
-            icon("volume", "........##", "........##", "......+.##", "......++##", "....##++##", "....##++##", "..++##++##", "..++##++##", "##++##++##", ".........."),
-            icon("server", ".########.", ".#++++++#.", ".#+#+---#.", ".########.", ".#++++++#.", ".#+#+---#.", ".########.", "....##....", ".########.", ".........."),
-            icon("pages", "..######..", "..#++++#..", "..#+--+#..", "..#++++#..", "..#+--+#..", "..#++++#..", "..######..", "..........", "..##..##..", ".........."),
-            icon("pause", "..........", ".###..###.", ".###..###.", ".###..###.", ".###..###.", ".###..###.", ".###..###.", ".###..###.", ".###..###.", ".........."),
-            icon("replay", "...####...", ".##....##.", ".#......#.", "#.....####", "#......##.", "#.........", "#.......#.", ".#......#.", ".##....##.", "...####..."),
-            icon("stop", "..........", ".########.", ".#++++++#.", ".#+####+#.", ".#+####+#.", ".#+####+#.", ".#+####+#.", ".#++++++#.", ".########.", ".........."),
-            icon("gear", "....##....", ".#.####.#.", ".########.", "..##..##..", "###....###", "###....###", "..##..##..", ".########.", ".#.####.#.", "....##...."),
-            icon("search", "..####....", ".#....#...", "#......#..", "#......#..", "#......#..", ".#....#...", "..####....", "......##..", ".......##.", "........##"),
-            icon("soon", "..........", "..........", "..........", "..........", ".##.##.##.", ".##.##.##.", "..........", "..........", "..........", ".........."),
-            icon("logo", "..####....", ".#++++#...", "#++--++#..", "#+-++####.", "#++-#----#", "#+++#-++-#", ".#++#-+--#", "..###-++-#", "....#----#", ".....####."));
-
-    private static Map.Entry<String, String[]> icon(String name, String... rows) {
-        return Map.entry(name, rows);
-    }
-
-    /** Zeichnet ein Symbol 10x10 Einheiten groß. */
-    static void icon(GuiGraphicsExtractor g, String name, int x, int y, int color) {
-        String[] rows = ICONS.get(name);
-        if (rows == null) return;
-        int light = mix(color, 0xFFFFFFFF, 0.6f);
-        int dark = mix(color, 0xFF000000, 0.45f);
-        for (int r = 0; r < rows.length; r++) {
-            for (int c = 0; c < rows[r].length(); c++) {
-                char p = rows[r].charAt(c);
-                if (p == '.') continue;
-                g.fill(x + c, y + r, x + c + 1, y + r + 1, p == '#' ? color : p == '+' ? light : dark);
-            }
-        }
+    /** Symbol, size Menü-Einheiten groß. */
+    static void icon(GuiGraphicsExtractor g, String name, int x, int y, int size, int color) {
+        int px = Math.max(12, Math.min(144, Math.round(size * k / 6f) * 6));
+        g.pose().pushMatrix();
+        g.pose().scale(1 / k, 1 / k);
+        int left = Math.round((x + size / 2f) * k - px / 2f);
+        int top = Math.round((y + size / 2f) * k - px / 2f);
+        g.blit(RenderPipelines.GUI_TEXTURED, id("icon/" + name + "_" + px), left, top, 0, 0, px, px, px, px, px, px, color);
+        g.pose().popMatrix();
     }
 
     static int mix(int a, int b, float t) {
-        int result = 0xFF000000;
-        for (int shift = 0; shift <= 16; shift += 8) {
-            int from = (a >> shift) & 0xFF;
-            int to = (b >> shift) & 0xFF;
+        int result = 0;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            int from = (a >>> shift) & 0xFF;
+            int to = (b >>> shift) & 0xFF;
             result |= Math.round(from + (to - from) * t) << shift;
         }
         return result;
