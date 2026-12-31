@@ -70,7 +70,7 @@ public class DashboardScreen extends Screen {
         choice("Anzeige", "Ergebnis in", Items.OAK_SIGN, Settings.Display.values(), () -> s.display, v -> s.display = v, v -> nice(v.name()));
         toggle("Anzeige", "Kurze Zahlen", Items.PAPER, () -> s.shortNumbers, v -> s.shortNumbers = v);
         toggle("Anzeige", "Kopieren-Knopf", Items.WRITABLE_BOOK, () -> s.copyButton, v -> s.copyButton = v);
-        action("Anzeige", "Farben & Inhalt", Items.PINK_DYE, () -> "Overlay anpassen", () -> detail(2));
+        action("Anzeige", "Farben & Inhalt", Items.BRUSH, () -> "Overlay anpassen", () -> detail(2));
         toggle("Sound", "Ton", Items.NOTE_BLOCK, () -> s.sound, v -> s.sound = v);
         choice("Sound", "Lautstärke", Items.JUKEBOX, new Integer[]{0, 25, 50, 75, 100}, () -> s.volume, v -> s.volume = v, v -> v + " %");
         toggle("Allgemein", "Mod an", Items.LEVER, () -> s.enabled, v -> s.enabled = v);
