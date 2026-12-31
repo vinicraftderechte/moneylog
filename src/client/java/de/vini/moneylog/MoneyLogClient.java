@@ -73,6 +73,17 @@ public class MoneyLogClient implements ClientModInitializer {
                     history();
                     return 1;
                 }))
+                .then(ClientCommands.literal("test")
+                    .executes(ctx -> {
+                        say("Beispiel: /moneylog test pay 1b  oder  /moneylog test get 100m");
+                        return 1;
+                    })
+                    .then(ClientCommands.argument("betrag", StringArgumentType.greedyString())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("pay ", "get "), builder))
+                        .executes(ctx -> {
+                            test(StringArgumentType.getString(ctx, "betrag"));
+                            return 1;
+                        })))
                 .then(ClientCommands.literal("mit")
                     .then(ClientCommands.argument("spieler", StringArgumentType.word())
                         // Vorschau: Namen der Spieler, die gerade online sind
@@ -86,13 +97,6 @@ public class MoneyLogClient implements ClientModInitializer {
                         command(StringArgumentType.getString(ctx, "spieler"));
                         return 1;
                     })));
-            dispatcher.register(ClientCommands.literal("test")
-                .then(ClientCommands.literal("moneylog")
-                    .then(ClientCommands.argument("betrag", StringArgumentType.greedyString())
-                        .executes(ctx -> {
-                            test(StringArgumentType.getString(ctx, "betrag"));
-                            return 1;
-                        }))));
         });
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
@@ -238,7 +242,7 @@ public class MoneyLogClient implements ClientModInitializer {
         BigDecimal received = Money.parse(parts[0]);
         BigDecimal sent = parts.length > 1 ? Money.parse(parts[1]) : BigDecimal.ZERO;
         if (received == null || sent == null || parts.length > 2) {
-            say("§cBeispiel: /test moneylog 100m  oder  /test moneylog 100m 3");
+            say("§cBeispiel: /moneylog test 100m  oder  /moneylog test 100m 3");
             return;
         }
         ResultData result = new ResultData("TEST", received, sent, 0, null);
