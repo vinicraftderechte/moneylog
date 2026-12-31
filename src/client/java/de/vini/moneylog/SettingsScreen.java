@@ -30,7 +30,7 @@ public class SettingsScreen extends Screen {
     }
 
     public SettingsScreen(Screen parent) {
-        super(Component.literal("HugoSMP MoneyLog"));
+        super(Component.literal("BrokeFriends"));
         this.parent = parent;
     }
 

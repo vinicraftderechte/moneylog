@@ -201,7 +201,7 @@ public class DashboardScreen extends Screen {
 
     private void logBox(GuiGraphicsExtractor g, int mx, int my) {
         box(g, 326, 50, 306, 98, 0x20FFFFFF, 0x40FFFFFF);
-        g.text(font, "✦ MoneyLog", 334, 56, 0xFFFFFFFF);
+        g.text(font, "✦ Money Log", 334, 56, 0xFFFFFFFF);
         row(g, mx, my, 332, 70, 144, "Letztes Ergebnis", "Nochmal zeigen", Items.CLOCK, d -> {
             onClose();
             MoneyLogClient.run("last");

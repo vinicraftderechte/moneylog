@@ -1,4 +1,4 @@
-# HugoSMP MoneyLog 1.21.1
+# BrokeFriends 1.21.1 (HugoSMP)
 
 Client-Mod (Fabric) für Minecraft 26.2.
 

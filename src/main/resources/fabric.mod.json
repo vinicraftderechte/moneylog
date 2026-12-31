@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "hugosmp_moneylog",
   "version": "${version}",
-  "name": "HugoSMP MoneyLog",
+  "name": "BrokeFriends",
   "description": "Summarizes HugoSMP money log transactions for a player.",
   "authors": [
     "Vini"

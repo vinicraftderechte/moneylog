@@ -106,7 +106,7 @@ public class MoneyLogClient implements ClientModInitializer {
             List<ChatLines.Segment> segments = new ArrayList<>();
             collect(message, null, segments);
             for (ChatLines.Line line : ChatLines.split(segments)) {
-                if (TransactionParser.clean(line.text()).startsWith("[MoneyLog]")) continue;
+                if (TransactionParser.clean(line.text()).startsWith("[BrokeFriends]")) continue;
                 TransactionParser.Result result = TransactionParser.parse(line.text(), line.color(), pages.target());
                 debug.add("Seite " + pages.page() + " | " + result.kind() + " | " + line.color() + " | " + line.text());
                 pages.accept(result);
@@ -210,7 +210,7 @@ public class MoneyLogClient implements ClientModInitializer {
         Minecraft client = Minecraft.getInstance();
         if (s.copyButton && client.player != null) {
             String copy = result.player() + " | Bekommen: " + received + " | Gezahlt: " + sent + " | " + net;
-            client.player.sendSystemMessage(Component.literal("§6[MoneyLog] §b§n[Ergebnis kopieren]")
+            client.player.sendSystemMessage(Component.literal("§6[BrokeFriends] §b§n[Ergebnis kopieren]")
                     .withStyle(style -> style.withClickEvent(new ClickEvent.CopyToClipboard(copy))));
         }
     }
@@ -274,6 +274,6 @@ public class MoneyLogClient implements ClientModInitializer {
 
     private static void say(String text) {
         Minecraft client = Minecraft.getInstance();
-        if (client.player != null) client.player.sendSystemMessage(Component.literal("§6[MoneyLog] §r" + text));
+        if (client.player != null) client.player.sendSystemMessage(Component.literal("§6[BrokeFriends] §r" + text));
     }
 }

@@ -45,7 +45,7 @@ public final class TransactionParser {
         Matcher log = LOG_LINE.matcher(line);
         if (log.matches()) return logLine(log, color, target, line);
         // Spielerchat und eigene Meldungen nie auswerten
-        if (line.isEmpty() || line.startsWith("<") || line.startsWith("[MoneyLog]")
+        if (line.isEmpty() || line.startsWith("<") || line.startsWith("[BrokeFriends]")
                 || line.contains("»") || line.contains("[Nachricht]")) {
             return result(Kind.OTHER, line);
         }

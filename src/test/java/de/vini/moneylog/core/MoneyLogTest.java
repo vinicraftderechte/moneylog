@@ -210,6 +210,8 @@ class MoneyLogTest {
         assertEquals("KaiDerBauer", in.player());
         assertMoney("20000", in.amount());
         PayMessages.Payment out = PayMessages.parse("[HugoSMP] Du hast Steve $1,5M gezahlt.");
+        assertEquals(Direction.SENT, PayMessages.parse("[HugoSMP] Du hast $2 an ViniMiner2 gezahlt.").direction());
+        assertEquals(Direction.RECEIVED, PayMessages.parse("[HugoSMP] Du hast $1 von ViniMiner2 erhalten.").direction());
         assertEquals(Direction.SENT, out.direction());
         assertMoney("1500000", out.amount());
         assertEquals("Alex", PayMessages.parse("Du hast $5 an Alex gesendet!").player());
