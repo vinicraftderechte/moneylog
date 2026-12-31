@@ -9,34 +9,44 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
+import java.util.function.DoubleSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Hauptmenü mit Kacheln. Wird auf 640x356 gezeichnet und passend skaliert. */
 public class DashboardScreen extends Screen {
     private static final int W = 640;
     private static final int H = 356;
-    private static final int MINT = 0xFF7DF0BE;
-    private static final int GOLD = 0xFFFFB830;
-    private static final int GREY = 0xFF9A9AA6;
+    private static final int WHITE = 0xFFF4F0F2;
+    private static final int GREY = 0xFF9C929A;
+    private static final int PANEL = 0x22FFFFFF;
+    private static final int LINE = 0x2EFFFFFF;
+    private static final int ROWS = 8;
     private static final String LOG = "Money Log";
     private static final String PAY = "Payments";
     private static final String GENERAL = "Allgemein";
 
-    /** dir ist +1 (Linksklick) oder -1 (Rechtsklick). */
-    private record Module(String group, String title, Item icon, Supplier<String> value, BooleanSupplier on, Consumer<Integer> click,
-                          Supplier<Settings.Tint> tint) {
+    /** Zahl, die man auswählen oder selbst eintippen kann. */
+    private record Number(double[] presets, double min, double max, String unit, DoubleSupplier get, DoubleConsumer set) {
     }
 
-    private record Hit(int x, int y, int w, int h, Consumer<Integer> action) {
+    /** Feste Auswahl. */
+    private record Pick(List<String> names, List<Integer> colors, Supplier<Integer> get, Consumer<Integer> set) {
+    }
+
+    /** Genau eines von toggle, number, pick oder run ist gesetzt. */
+    private record Module(String group, String title, String text, String icon, int color,
+                          BooleanSupplier toggle, Runnable flip, Number number, Pick pick, Runnable run) {
+    }
+
+    private record Hit(int x, int y, int w, int h, Runnable action) {
     }
 
     private final Screen parent;
@@ -45,6 +55,9 @@ public class DashboardScreen extends Screen {
     private String search = "";
     /** null = Übersicht mit den Spalten, sonst die offene Seite. */
     private String page;
+    /** Offenes Auswahlfenster. */
+    private Module editing;
+    private String typed = "";
     private boolean waitingForKey;
     private long ignoreTypingUntil;
     private float scale = 1;
@@ -59,58 +72,73 @@ public class DashboardScreen extends Screen {
 
     private void build() {
         Settings s = Storage.settings();
-        toggle(PAY, "Pay-Show", Items.GOLD_INGOT, () -> s.payShow, v -> s.payShow = v);
-        toggle(PAY, "Bekommen", Items.EMERALD, () -> s.receiveShow, v -> s.receiveShow = v);
-        choice(LOG, "Position", Items.MAP, Settings.Position.values(), () -> s.position, v -> s.position = v, v -> nice(v.name()));
-        choice(LOG, "Dauer", Items.CLOCK, new Integer[]{5, 10, 30, 60}, () -> s.durationSeconds, v -> s.durationSeconds = v, v -> v + " Sekunden");
-        choice(LOG, "Größe", Items.SPYGLASS, new Integer[]{50, 75, 100, 125, 150, 200}, () -> s.scale, v -> s.scale = v, v -> v + " %");
-        choice(LOG, "Hintergrund", Items.PAINTING, new Integer[]{0, 30, 50, 70, 90, 100}, () -> s.opacity, v -> s.opacity = v, v -> v + " %");
-        toggle(LOG, "Fortschritt", Items.COMPASS, () -> s.progress, v -> s.progress = v);
-        toggle(PAY, "Effekte", Items.FIREWORK_ROCKET, () -> s.animations, v -> s.animations = v);
-        choice(PAY, "Stärke", Items.TNT, Settings.Strength.values(), () -> s.strength, v -> s.strength = v, v -> nice(v.name()));
-        toggle(PAY, "Reinfliegen", Items.ELYTRA, () -> s.flyIn, v -> s.flyIn = v);
-        choice(PAY, "Textgröße", Items.NAME_TAG, new Integer[]{50, 75, 100, 125, 150}, () -> s.textSize, v -> s.textSize = v, v -> v + " %");
-        toggle(PAY, "Kleine Beträge", Items.GOLD_NUGGET, () -> s.smallAmounts, v -> s.smallAmounts = v);
-        action(PAY, "Geld-Stufen", Items.GOLD_BLOCK, () -> "Ab wann was kommt", this::tierScreen);
-        choice(LOG, "Ergebnis in", Items.OAK_SIGN, Settings.Display.values(), () -> s.display, v -> s.display = v, v -> nice(v.name()));
-        toggle(LOG, "Kurze Zahlen", Items.PAPER, () -> s.shortNumbers, v -> s.shortNumbers = v);
-        toggle(LOG, "Kopieren-Knopf", Items.WRITABLE_BOOK, () -> s.copyButton, v -> s.copyButton = v);
-        toggle(PAY, "Ton", Items.NOTE_BLOCK, () -> s.sound, v -> s.sound = v);
-        choice(PAY, "Lautstärke", Items.JUKEBOX, new Integer[]{0, 25, 50, 75, 100}, () -> s.volume, v -> s.volume = v, v -> v + " %");
-        toggle(GENERAL, "Mod an", Items.LEVER, () -> s.enabled, v -> s.enabled = v);
-        choice(GENERAL, "Server", Items.ENDER_PEARL, Settings.Server.values(), () -> s.server, v -> s.server = v, v -> v.title);
-        choice(LOG, "Seiten", Items.BOOK, new Integer[]{0, 1, 5, 10, 50, 100}, () -> s.maxPages, v -> s.maxPages = v, v -> v == 0 ? "Alle" : "Höchstens " + v);
-        choice(LOG, "Seiten-Pause", Items.REPEATER, new Double[]{1.5, 2.0, 3.0, 5.0}, () -> s.pageDelaySeconds, v -> s.pageDelaySeconds = v, v -> v + " Sekunden");
-        color("Farbe Bekommen", Items.EMERALD, () -> s.colorReceived, v -> s.colorReceived = v);
-        color("Farbe Gezahlt", Items.REDSTONE, () -> s.colorSent, v -> s.colorSent = v);
-        color("Farbe Plus", Items.GOLD_INGOT, () -> s.colorNet, v -> s.colorNet = v);
-        toggle(LOG, "Name zeigen", Items.NAME_TAG, () -> s.showName, v -> s.showName = v);
-        toggle(LOG, "Bekommen zeigen", Items.EMERALD, () -> s.showReceived, v -> s.showReceived = v);
-        toggle(LOG, "Gezahlt zeigen", Items.REDSTONE, () -> s.showSent, v -> s.showSent = v);
-        toggle(LOG, "Plus zeigen", Items.NETHER_STAR, () -> s.showNet, v -> s.showNet = v);
-        toggle(LOG, "Anzahl zeigen", Items.PAPER, () -> s.showCount, v -> s.showCount = v);
-        choice(LOG, "Animation nach", Items.COMPASS, Settings.Basis.values(), () -> s.basis, v -> s.basis = v, v -> nice(v.name()));
+        int blue = 0xFF62B6FF;
+        int gold = 0xFFFFC14A;
+        int green = 0xFF55E08A;
+        int red = 0xFFFF6B6B;
+        int pink = 0xFFFF86C8;
+        int violet = 0xFFB59CFF;
+
+        pick(LOG, "Position", "pin", red, Settings.Position.values(), () -> s.position, v -> s.position = v, v -> nice(v.name()));
+        number(LOG, "Dauer", "clock", gold, new double[]{5, 10, 30, 60}, 3, 60, "Sekunden", () -> s.durationSeconds, v -> s.durationSeconds = (int) v);
+        number(LOG, "Größe", "size", blue, new double[]{75, 100, 125, 150}, 50, 200, "%", () -> s.scale, v -> s.scale = (int) v);
+        number(LOG, "Hintergrund", "back", violet, new double[]{0, 30, 70, 100}, 0, 100, "%", () -> s.opacity, v -> s.opacity = (int) v);
+        toggle(LOG, "Fortschritt", "Seitenzahl beim Laden", "bar", green, () -> s.progress, v -> s.progress = v);
+        pick(LOG, "Ergebnis in", "chat", blue, Settings.Display.values(), () -> s.display, v -> s.display = v, v -> nice(v.name()));
+        toggle(LOG, "Kurze Zahlen", "1,5 Mio statt 1.500.000", "hash", gold, () -> s.shortNumbers, v -> s.shortNumbers = v);
+        toggle(LOG, "Kopieren-Knopf", "Ergebnis im Chat kopieren", "copy", violet, () -> s.copyButton, v -> s.copyButton = v);
+        number(LOG, "Seiten", "pages", blue, new double[]{0, 5, 10, 50}, 0, 9999, "(0 = alle)", () -> s.maxPages, v -> s.maxPages = (int) v);
+        number(LOG, "Seiten-Pause", "pause", gold, new double[]{1.5, 2, 3, 5}, 1.5, 10, "Sekunden", () -> s.pageDelaySeconds, v -> s.pageDelaySeconds = v);
+        color("Farbe Bekommen", () -> s.colorReceived, v -> s.colorReceived = v);
+        color("Farbe Gezahlt", () -> s.colorSent, v -> s.colorSent = v);
+        color("Farbe Plus", () -> s.colorNet, v -> s.colorNet = v);
+        toggle(LOG, "Name zeigen", "Name im Ergebnis", "tag", gold, () -> s.showName, v -> s.showName = v);
+        toggle(LOG, "Bekommen zeigen", "Zeile mit Einnahmen", "down", green, () -> s.showReceived, v -> s.showReceived = v);
+        toggle(LOG, "Gezahlt zeigen", "Zeile mit Ausgaben", "up", red, () -> s.showSent, v -> s.showSent = v);
+        toggle(LOG, "Plus zeigen", "Was übrig bleibt", "plus", gold, () -> s.showNet, v -> s.showNet = v);
+        toggle(LOG, "Anzahl zeigen", "Wie viele Zahlungen", "count", blue, () -> s.showCount, v -> s.showCount = v);
+        pick(LOG, "Animation nach", "spark", pink, Settings.Basis.values(), () -> s.basis, v -> s.basis = v, v -> nice(v.name()));
+
+        toggle(PAY, "Pay-Show", "Wenn du bezahlst", "up", red, () -> s.payShow, v -> s.payShow = v);
+        toggle(PAY, "Bekommen", "Wenn du Geld kriegst", "down", green, () -> s.receiveShow, v -> s.receiveShow = v);
+        toggle(PAY, "Effekte", "Feuerwerk, Regen, Sterne", "spark", pink, () -> s.animations, v -> s.animations = v);
+        pick(PAY, "Stärke", "volume", gold, Settings.Strength.values(), () -> s.strength, v -> s.strength = v, v -> nice(v.name()));
+        toggle(PAY, "Reinfliegen", "Text fliegt ins Bild", "fly", blue, () -> s.flyIn, v -> s.flyIn = v);
+        number(PAY, "Textgröße", "text", violet, new double[]{75, 100, 125, 150}, 50, 150, "%", () -> s.textSize, v -> s.textSize = (int) v);
+        toggle(PAY, "Ton", "Geräusche zur Animation", "sound", blue, () -> s.sound, v -> s.sound = v);
+        number(PAY, "Lautstärke", "volume", green, new double[]{25, 50, 75, 100}, 0, 100, "%", () -> s.volume, v -> s.volume = (int) v);
+
+        toggle(GENERAL, "Mod an", "Alles ein oder aus", "power", green, () -> s.enabled, v -> s.enabled = v);
+        pick(GENERAL, "Server", "server", blue, Settings.Server.values(), () -> s.server, v -> s.server = v, v -> v.title);
+        Settings.Accent[] accents = Settings.Accent.values();
+        modules.add(new Module(GENERAL, "Menüfarbe", null, "drop", violet, null, null, null,
+                new Pick(java.util.Arrays.stream(accents).map(a -> nice(a.name())).toList(),
+                        java.util.Arrays.stream(accents).map(a -> a.argb).toList(),
+                        () -> s.accent.ordinal(), i -> s.accent = accents[i]), null));
     }
 
-    private void color(String title, Item icon, Supplier<Settings.Tint> get, Consumer<Settings.Tint> set) {
-        Settings.Tint[] values = Settings.Tint.values();
-        modules.add(new Module(LOG, title, icon, () -> nice(get.get().name()), () -> true,
-                dir -> set.accept(values[Math.floorMod(get.get().ordinal() + dir, values.length)]), get));
+    private void toggle(String group, String title, String text, String icon, int color, BooleanSupplier get, Consumer<Boolean> set) {
+        modules.add(new Module(group, title, text, icon, color, get, () -> set.accept(!get.getAsBoolean()), null, null, null));
     }
 
-    private <T> void choice(String group, String title, Item icon, T[] values, Supplier<T> get, Consumer<T> set, java.util.function.Function<T, String> name) {
-        modules.add(new Module(group, title, icon, () -> name.apply(get.get()), () -> true, dir -> {
-            int index = java.util.Arrays.asList(values).indexOf(get.get());
-            set.accept(values[Math.floorMod(index + dir, values.length)]);
-        }, null));
+    private void number(String group, String title, String icon, int color, double[] presets, double min, double max,
+                        String unit, DoubleSupplier get, DoubleConsumer set) {
+        modules.add(new Module(group, title, null, icon, color, null, null, new Number(presets, min, max, unit, get, set), null, null));
     }
 
-    private void toggle(String group, String title, Item icon, BooleanSupplier get, Consumer<Boolean> set) {
-        modules.add(new Module(group, title, icon, () -> get.getAsBoolean() ? "An" : "Aus", get, dir -> set.accept(!get.getAsBoolean()), null));
+    private <T extends Enum<T>> void pick(String group, String title, String icon, int color, T[] values,
+                                          Supplier<T> get, Consumer<T> set, Function<T, String> name) {
+        modules.add(new Module(group, title, null, icon, color, null, null, null,
+                new Pick(java.util.Arrays.stream(values).map(name).toList(), null,
+                        () -> get.get().ordinal(), i -> set.accept(values[i])), null));
     }
 
-    private void action(String group, String title, Item icon, Supplier<String> value, Runnable run) {
-        modules.add(new Module(group, title, icon, value, () -> true, dir -> run.run(), null));
+    private void color(String title, Supplier<Settings.Tint> get, Consumer<Settings.Tint> set) {
+        Settings.Tint[] tints = Settings.Tint.values();
+        modules.add(new Module(LOG, title, null, "drop", 0, null, null, null,
+                new Pick(java.util.Arrays.stream(tints).map(t -> nice(t.name())).toList(),
+                        java.util.Arrays.stream(tints).map(t -> t.argb).toList(),
+                        () -> get.get().ordinal(), i -> set.accept(tints[i])), null));
     }
 
     private static String nice(String name) {
@@ -118,9 +146,12 @@ public class DashboardScreen extends Screen {
         return Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
-    private void tierScreen() {
-        Storage.save();
-        minecraft.setScreenAndShow(new SettingsScreen(this));
+    private static String format(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value).replace('.', ',');
+    }
+
+    private int accent() {
+        return Storage.settings().accent.argb;
     }
 
     @Override
@@ -135,141 +166,261 @@ public class DashboardScreen extends Screen {
         g.pose().translate(left, top);
         g.pose().scale(scale, scale);
 
-        box(g, 0, 0, W, H, 0xEE1C1418, 0xFF4A3A42);
-        header(g, mx, my);
-        if (page == null && search.isEmpty()) {
-            favorites(g, mx, my);
-            logBox(g, mx, my);
-            columns(g, mx, my);
-        } else {
-            grid(g, mx, my);
-        }
-        footer(g, mx, my);
+        Ui.round(g, 0, 0, W, H, 12, 0xEA221619, 0x55FFFFFF);
+        // Unter einem offenen Fenster darf nichts aufleuchten
+        boolean blocked = editing != null || waitingForKey;
+        int hx = blocked ? -1 : mx;
+        int hy = blocked ? -1 : my;
+        header(g, hx, hy);
+        if (page == null && search.isEmpty()) overview(g, hx, hy);
+        else grid(g, hx, hy);
+        footer(g, hx, hy);
+        if (editing != null) popup(g, mx, my);
         if (waitingForKey) keyPrompt(g);
         g.pose().popMatrix();
     }
 
     private void header(GuiGraphicsExtractor g, int mx, int my) {
         Settings s = Storage.settings();
-        String badge = Brand.NAME + " " + Brand.VERSION;
-        int bw = font.width(badge) + 12;
-        box(g, 10, 9, bw, 16, GOLD, GOLD);
-        g.text(font, badge, 16, 13, 0xFF201400);
-        box(g, 16 + bw, 9, font.width(s.server.title) + 22, 16, 0x30FFFFFF, 0x50FFFFFF);
-        g.fill(23 + bw, 15, 27 + bw, 19, 0xFF4CE08A);
-        g.text(font, s.server.title, 32 + bw, 13, 0xFFFFFFFF);
-        box(g, 250, 9, 346, 16, 0x30FFFFFF, 0x50FFFFFF);
-        g.text(font, search.isEmpty() ? "Suchen ... (einfach lostippen)" : search + "_", 258, 13, search.isEmpty() ? GREY : 0xFFFFFFFF);
-        button(g, mx, my, 604, 9, 26, "⚙", false, d -> open(GENERAL));
+        int accent = accent();
+        // Logo: Münzen und zweifarbiger Schriftzug
+        g.pose().pushMatrix();
+        g.pose().translate(12, 7);
+        g.pose().scale(2f, 2f);
+        Ui.icon(g, "logo", 0, 0, accent);
+        g.pose().popMatrix();
+        g.pose().pushMatrix();
+        g.pose().translate(38, 10);
+        g.pose().scale(1.4f, 1.4f);
+        g.text(font, "Broke", 0, 0, WHITE);
+        g.text(font, "Friends", font.width("Broke"), 0, accent);
+        g.pose().popMatrix();
+        int x = 38 + (int) (font.width(Brand.NAME) * 1.4f) + 8;
+        Ui.round(g, x, 9, font.width(Brand.VERSION) + 12, 16, 6, Ui.alpha(accent, 0x30), Ui.alpha(accent, 0x90));
+        g.text(font, Brand.VERSION, x + 6, 13, accent, false);
+        x += font.width(Brand.VERSION) + 18;
+        Ui.round(g, x, 9, font.width(s.server.title) + 22, 16, 8, PANEL, LINE);
+        Ui.round(g, x + 7, 15, 4, 4, 2, 0xFF4CE08A, 0xFF4CE08A);
+        g.text(font, s.server.title, x + 15, 13, WHITE, false);
+
+        Ui.round(g, 300, 8, 306, 18, 6, PANEL, search.isEmpty() ? LINE : accent);
+        Ui.icon(g, "search", 307, 12, GREY);
+        g.text(font, search.isEmpty() ? "Suchen ... (einfach lostippen)" : search + "_", 323, 13, search.isEmpty() ? GREY : WHITE, false);
+        squareButton(g, mx, my, 612, 8, "gear", () -> open(GENERAL));
     }
 
-    private void favorites(GuiGraphicsExtractor g, int mx, int my) {
+    private void squareButton(GuiGraphicsExtractor g, int mx, int my, int x, int y, String icon, Runnable action) {
+        boolean hover = over(mx, my, x, y, 18, 18);
+        Ui.round(g, x, y, 18, 18, 6, hover ? 0x45FFFFFF : PANEL, LINE);
+        Ui.icon(g, icon, x + 4, y + 4, WHITE);
+        hits.add(new Hit(x, y, 18, 18, action));
+    }
+
+    private void overview(GuiGraphicsExtractor g, int mx, int my) {
+        // Favoriten
+        g.text(font, "Favoriten", 14, 36, 0xFFFFC14A, false);
         List<String> favorites = Storage.settings().favorites;
-        g.text(font, "Favoriten", 14, 35, GOLD);
-        int x = 84;
+        int x = 70;
         for (Module module : modules) {
             if (!favorites.contains(module.title())) continue;
             int w = font.width(module.title()) + 14;
             if (x + w > W - 10) break;
-            button(g, mx, my, x, 31, w, module.title(), false, module.click());
+            button(g, mx, my, x, 32, w, module.title(), false, () -> click(module));
             x += w + 4;
         }
-        if (x == 84) g.text(font, "+ Herz auf einer Kachel", 88, 35, GREY);
-    }
+        if (x == 70) g.text(font, "+ Herz auf einer Kachel", 70, 36, GREY, false);
 
-    private void logBox(GuiGraphicsExtractor g, int mx, int my) {
-        box(g, 8, 50, 624, 62, 0x20FFFFFF, 0x40FFFFFF);
-        g.text(font, "Money Log", 16, 56, 0xFFFFFFFF);
-        row(g, mx, my, 14, 72, 200, "Letztes Ergebnis", "Nochmal zeigen", Items.CLOCK, d -> {
+        Ui.round(g, 8, 52, 624, 60, 9, 0x22FFC14A, 0x80FFC14A);
+        g.text(font, LOG, 17, 58, 0xFFFFC14A, false);
+        card(g, mx, my, 14, 72, 200, "Letztes Ergebnis", "Nochmal zeigen", "replay", 0xFF62B6FF, () -> {
             onClose();
             MoneyLogClient.run("last");
         });
-        row(g, mx, my, 220, 72, 200, "Verlauf", "Die letzten 10", Items.BOOK, d -> {
+        card(g, mx, my, 220, 72, 200, "Verlauf", "Die letzten 10", "list", 0xFF55E08A, () -> {
             onClose();
             MoneyLogClient.run("history");
         });
-        row(g, mx, my, 426, 72, 200, "Stopp", "Abfrage abbrechen", Items.BARRIER, d -> MoneyLogClient.run("stop"));
-    }
+        card(g, mx, my, 426, 72, 200, "Stopp", "Abfrage abbrechen", "stop", 0xFFFF6B6B, () -> MoneyLogClient.run("stop"));
 
-    private void row(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String title, String text, Item icon, Consumer<Integer> action) {
-        box(g, x, y, w, 32, over(mx, my, x, y, w, 32) ? 0x50FFFFFF : 0x30000000, 0x30FFFFFF);
-        icon(g, icon, x + 6, y + 8);
-        g.text(font, title, x + 28, y + 6, 0xFFFFFFFF);
-        small(g, text, x + 28, y + 19, GREY);
-        hits.add(new Hit(x, y, w, 32, action));
-    }
-
-    private void open(String next) {
-        page = next;
-        search = "";
-    }
-
-    private void columns(GuiGraphicsExtractor g, int mx, int my) {
         for (int c = 0; c < 5; c++) {
-            int x = 8 + c * 126;
-            box(g, x, 118, 120, 208, 0x20FFFFFF, 0x30FFFFFF);
-            g.text(font, c == 0 ? "Geld" : "Kommt noch", x + 8, 124, c == 0 ? 0xFFFFFFFF : GREY);
+            int cx = 8 + c * 126;
+            Ui.round(g, cx, 118, 120, 208, 9, 0x18FFFFFF, LINE);
+            Ui.icon(g, c == 0 ? "coin" : "soon", cx + 8, 124, c == 0 ? 0xFFFFC14A : GREY);
+            g.text(font, c == 0 ? "Geld" : "Kommt noch", cx + 22, 125, c == 0 ? WHITE : GREY, false);
         }
-        row(g, mx, my, 12, 138, 112, LOG, "Verlauf auswerten", Items.WRITABLE_BOOK, d -> open(LOG));
-        row(g, mx, my, 12, 174, 112, PAY, "Zahl-Animationen", Items.GOLD_INGOT, d -> open(PAY));
+        card(g, mx, my, 12, 138, 112, LOG, "Verlauf prüfen", "list", 0xFFFFC14A, () -> open(LOG));
+        card(g, mx, my, 12, 170, 112, PAY, "Zahl-Effekte", "coin", 0xFF55E08A, () -> open(PAY));
     }
 
-    /** Kacheln einer Seite (oder Suchtreffer) als Raster. */
+    /** Kachel mit Symbol und zwei Zeilen. */
+    private void card(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String title, String text,
+                      String icon, int color, Runnable action) {
+        boolean hover = over(mx, my, x, y, w, 29);
+        Ui.round(g, x, y, w, 29, 7, hover ? 0x3CFFFFFF : PANEL, hover ? Ui.alpha(accent(), 0xB0) : LINE);
+        iconBox(g, x + 5, y + 5, icon, color);
+        g.text(font, title, x + 29, y + 5, WHITE, false);
+        small(g, text, x + 29, y + 18, GREY);
+        hits.add(new Hit(x, y, w, 29, action));
+    }
+
+    private void iconBox(GuiGraphicsExtractor g, int x, int y, String icon, int color) {
+        Ui.round(g, x, y, 19, 19, 5, Ui.alpha(color, 0x28), Ui.alpha(color, 0x45));
+        Ui.icon(g, icon, x + 5, y + 5, color);
+    }
+
+    /** Einträge einer Seite: erst untereinander, dann in der nächsten Spalte. */
     private void grid(GuiGraphicsExtractor g, int mx, int my) {
         String wanted = search.toLowerCase(Locale.GERMANY);
-        String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? page : "Geld > " + page;
-        box(g, 8, 31, 624, 295, 0x20FFFFFF, 0x30FFFFFF);
-        button(g, mx, my, 14, 36, 70, "< Zurück", true, d -> open(null));
-        g.text(font, title, 94, 40, 0xFFFFFFFF);
+        String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? page : "Geld  >  " + page;
+        Ui.round(g, 8, 31, 624, 295, 9, 0x14FFFFFF, LINE);
+        button(g, mx, my, 14, 37, 70, "< Zurück", true, () -> open(null));
+        g.text(font, title, 94, 41, WHITE, false);
         int index = 0;
         for (Module module : modules) {
             boolean show = !wanted.isEmpty()
                     ? module.title().toLowerCase(Locale.GERMANY).contains(wanted)
                     : module.group().equals(page);
-            if (!show) continue;
-            tile(g, mx, my, module, 12 + index % 5 * 123, 58 + index / 5 * 26);
+            if (!show || index >= ROWS * 3) continue;
+            tile(g, mx, my, module, 14 + index / ROWS * 205, 60 + index % ROWS * 33);
             index++;
         }
     }
 
     private void tile(GuiGraphicsExtractor g, int mx, int my, Module module, int x, int y) {
         List<String> favorites = Storage.settings().favorites;
-        boolean on = module.on().getAsBoolean();
-        box(g, x, y, 120, 23, over(mx, my, x, y, 120, 23) ? 0x50FFFFFF : 0x30000000, 0x30FFFFFF);
-        icon(g, module.icon(), x + 3, y + 4);
-        small(g, module.title(), x + 23, y + 4, on ? 0xFFFFFFFF : GREY);
-        int valueColor = module.tint() != null ? module.tint().get().argb : on ? MINT : GREY;
-        small(g, module.value().get(), x + 23, y + 14, valueColor);
+        boolean on = module.toggle() == null || module.toggle().getAsBoolean();
+        boolean hover = over(mx, my, x, y, 201, 29);
+        Ui.round(g, x, y, 201, 29, 7, hover ? 0x3CFFFFFF : PANEL, hover ? Ui.alpha(accent(), 0xB0) : LINE);
+
+        int color = module.color();
+        String value = module.text();
+        int valueColor = GREY;
+        if (module.number() != null) {
+            value = format(module.number().get().getAsDouble()) + " " + module.number().unit();
+            valueColor = accent();
+        } else if (module.pick() != null) {
+            int i = module.pick().get().get();
+            value = module.pick().names().get(i);
+            valueColor = accent();
+            if (module.pick().colors() != null) {
+                valueColor = module.pick().colors().get(i);
+                if (color == 0) color = valueColor;
+            }
+        }
+        iconBox(g, x + 5, y + 5, module.icon(), on ? color : GREY);
+        g.text(font, module.title(), x + 29, y + 5, on ? WHITE : GREY, false);
+        small(g, value, x + 29, y + 18, valueColor);
+
+        int heartX = x + 187;
+        if (module.toggle() != null) {
+            // Schalter
+            int track = on ? accent() : 0x40FFFFFF;
+            Ui.round(g, x + 160, y + 9, 22, 11, 6, track, track);
+            int knob = on ? 0xFFFFFFFF : 0xFFBBB2BA;
+            Ui.round(g, x + (on ? 172 : 161), y + 10, 9, 9, 5, knob, knob);
+        }
         boolean favorite = favorites.contains(module.title());
-        g.text(font, favorite ? "♥" : "♡", x + 109, y + 8, favorite ? 0xFFFF6688 : GREY);
+        g.text(font, favorite ? "♥" : "♡", heartX, y + 10, favorite ? 0xFFFF6688 : GREY, false);
         // Herz zuerst eintragen, damit es vor der Kachel gewinnt
-        hits.add(new Hit(x + 106, y, 14, 23, d -> {
+        hits.add(new Hit(x + 184, y, 17, 29, () -> {
             if (!favorites.remove(module.title())) favorites.add(module.title());
         }));
-        hits.add(new Hit(x, y, 106, 23, module.click()));
+        hits.add(new Hit(x, y, 201, 29, () -> click(module)));
+    }
+
+    private void click(Module module) {
+        if (module.toggle() != null) module.flip().run();
+        else if (module.run() != null) module.run().run();
+        else {
+            editing = module;
+            typed = "";
+        }
+    }
+
+    private void popup(GuiGraphicsExtractor g, int mx, int my) {
+        hits.clear();
+        Number number = editing.number();
+        Pick pick = editing.pick();
+        int count = number != null ? 0 : pick.names().size();
+        int ph = number != null ? 112 : 46 + (count + 1) / 2 * 20;
+        int px = 180;
+        int py = (H - ph) / 2;
+        g.fill(0, 0, W, H, 0x90000000);
+        Ui.round(g, px, py, 280, ph, 10, 0xFF2A1C21, accent());
+        g.text(font, editing.title(), px + 12, py + 11, WHITE, false);
+        squareButton(g, mx, my, px + 256, py + 6, "stop", () -> editing = null);
+
+        if (number != null) {
+            double current = number.get().getAsDouble();
+            for (int i = 0; i < number.presets().length; i++) {
+                double preset = number.presets()[i];
+                button(g, mx, my, px + 12 + i * 65, py + 30, 61, format(preset), preset == current, () -> {
+                    number.set().accept(preset);
+                    editing = null;
+                });
+            }
+            small(g, "Oder selbst eintippen (" + format(number.min()) + " bis " + format(number.max()) + "):", px + 12, py + 54, GREY);
+            Ui.round(g, px + 12, py + 66, 190, 18, 6, 0x50000000, accent());
+            String shown = typed.isEmpty() ? format(current) : typed + "_";
+            g.text(font, shown, px + 19, py + 71, typed.isEmpty() ? GREY : WHITE, false);
+            button(g, mx, my, px + 208, py + 67, 60, "OK", true, this::applyTyped);
+            small(g, "Enter = OK  ·  Esc = zu", px + 12, py + 95, GREY);
+        } else {
+            for (int i = 0; i < count; i++) {
+                int index = i;
+                int bx = px + 12 + (i % 2) * 130;
+                int by = py + 32 + (i / 2) * 20;
+                boolean selected = pick.get().get() == i;
+                Runnable choose = () -> {
+                    pick.set().accept(index);
+                    editing = null;
+                };
+                button(g, mx, my, bx, by, 126, pick.names().get(i), selected, choose);
+                if (pick.colors() != null) {
+                    int c = pick.colors().get(i);
+                    Ui.round(g, bx + 5, by + 4, 8, 8, 4, c, 0xFF000000);
+                }
+            }
+        }
+    }
+
+    private void applyTyped() {
+        Number number = editing.number();
+        if (number != null && !typed.isEmpty()) {
+            try {
+                double value = Double.parseDouble(typed.replace(',', '.'));
+                number.set().accept(Math.max(number.min(), Math.min(number.max(), value)));
+            } catch (NumberFormatException ignored) {
+                return; // unfertige Eingabe stehen lassen
+            }
+        }
+        editing = null;
     }
 
     private void footer(GuiGraphicsExtractor g, int mx, int my) {
         Settings s = Storage.settings();
+        Settings.MenuSize[] sizes = Settings.MenuSize.values();
         button(g, mx, my, 10, 334, 150, "Öffnungstaste: " + MoneyLogClient.openKey.getTranslatedKeyMessage().getString(),
-                false, d -> waitingForKey = true);
+                false, () -> waitingForKey = true);
         button(g, mx, my, 166, 334, 90, "Größe: " + (s.menuSize == Settings.MenuSize.GROSS ? "Groß" : nice(s.menuSize.name())),
-                false, d -> s.menuSize = Settings.MenuSize.values()[
-                        Math.floorMod(s.menuSize.ordinal() + d, Settings.MenuSize.values().length)]);
+                false, () -> s.menuSize = sizes[(s.menuSize.ordinal() + 1) % sizes.length]);
+        small(g, "Herz = Favorit", 268, 339, GREY);
     }
 
     private void keyPrompt(GuiGraphicsExtractor g) {
-        g.fill(0, 0, W, H, 0xC0000000);
-        box(g, 170, 150, 300, 56, 0xFF241A20, MINT);
-        g.centeredText(font, "Drücke eine beliebige Taste zum Öffnen", W / 2, 164, 0xFFFFFFFF);
+        hits.clear();
+        g.fill(0, 0, W, H, 0x90000000);
+        Ui.round(g, 170, 150, 300, 56, 10, 0xFF2A1C21, accent());
+        g.centeredText(font, "Drücke eine beliebige Taste zum Öffnen", W / 2, 164, WHITE);
         g.centeredText(font, "Esc = abbrechen", W / 2, 186, GREY);
     }
 
-    private void button(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String label, boolean filled, Consumer<Integer> action) {
+    private void button(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String label, boolean filled, Runnable action) {
         boolean hover = over(mx, my, x, y, w, 16);
-        int fill = filled ? (hover ? 0xFFA5FFD6 : MINT) : (hover ? 0x60FFFFFF : 0x30FFFFFF);
-        box(g, x, y, w, 16, fill, filled ? fill : 0x50FFFFFF);
-        g.text(font, label, x + (w - font.width(label)) / 2, y + 4, filled ? 0xFF06281A : 0xFFFFFFFF, false);
+        int accent = accent();
+        int fill = filled ? (hover ? Ui.mix(accent, 0xFFFFFFFF, 0.3f) : accent) : (hover ? 0x45FFFFFF : PANEL);
+        Ui.round(g, x, y, w, 16, 6, fill, filled ? fill : LINE);
+        g.text(font, label, x + (w - font.width(label)) / 2, y + 4, filled ? 0xFF14080C : WHITE, false);
         hits.add(new Hit(x, y, w, 16, action));
     }
 
@@ -277,22 +428,13 @@ public class DashboardScreen extends Screen {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(0.8f, 0.8f);
-        g.text(font, font.plainSubstrByWidth(text, 94 * (text.length() > 40 ? 4 : 1)), 0, 0, color);
+        g.text(font, text, 0, 0, color, false);
         g.pose().popMatrix();
     }
 
-    /** Items gibt es erst in einer Welt, sonst nur ein Platzhalter. */
-    private void icon(GuiGraphicsExtractor g, Item item, int x, int y) {
-        if (minecraft.level == null) g.fill(x + 3, y + 3, x + 13, y + 13, GOLD);
-        else g.item(new ItemStack(item), x, y);
-    }
-
-    private static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int fill, int border) {
-        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
-        g.fill(x + 2, y, x + w - 2, y + 1, border);
-        g.fill(x + 2, y + h - 1, x + w - 2, y + h, border);
-        g.fill(x, y + 2, x + 1, y + h - 2, border);
-        g.fill(x + w - 1, y + 2, x + w, y + h - 2, border);
+    private void open(String next) {
+        page = next;
+        search = "";
     }
 
     private static boolean over(int mx, int my, int x, int y, int w, int h) {
@@ -309,7 +451,7 @@ public class DashboardScreen extends Screen {
         }
         for (Hit hit : List.copyOf(hits)) {
             if (over(mx, my, hit.x(), hit.y(), hit.w(), hit.h())) {
-                hit.action().accept(event.button() == 1 ? -1 : 1);
+                hit.action().run();
                 Storage.save();
                 return true;
             }
@@ -326,6 +468,16 @@ public class DashboardScreen extends Screen {
                 KeyMapping.resetMapping();
                 minecraft.options.save();
                 ignoreTypingUntil = System.currentTimeMillis() + 150;
+            }
+            return true;
+        }
+        if (editing != null) {
+            if (event.key() == InputConstants.KEY_ESCAPE) editing = null;
+            else if (event.key() == InputConstants.KEY_RETURN) {
+                applyTyped();
+                Storage.save();
+            } else if (event.key() == InputConstants.KEY_BACKSPACE && !typed.isEmpty()) {
+                typed = typed.substring(0, typed.length() - 1);
             }
             return true;
         }
@@ -346,7 +498,13 @@ public class DashboardScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
-        if (!waitingForKey && System.currentTimeMillis() > ignoreTypingUntil && search.length() < 24) search += event.codepointAsString();
+        if (waitingForKey || System.currentTimeMillis() <= ignoreTypingUntil) return true;
+        String c = event.codepointAsString();
+        if (editing != null) {
+            if (editing.number() != null && typed.length() < 6 && c.matches("[0-9.,]")) typed += c;
+        } else if (search.length() < 24) {
+            search += c;
+        }
         return true;
     }
 

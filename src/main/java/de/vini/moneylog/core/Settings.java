@@ -25,6 +25,14 @@ public class Settings {
         Strength(float factor) { this.factor = factor; }
     }
 
+    public enum Accent {
+        MINT(0xFF6FEBB8), BLAU(0xFF5FB4FF), PINK(0xFFFF7AC6), LILA(0xFFB18CFF), GOLD(0xFFFFC14A), ROT(0xFFFF6B6B);
+
+        public final int argb;
+
+        Accent(int argb) { this.argb = argb; }
+    }
+
     public enum Display { BEIDES, NUR_CHAT, NUR_OVERLAY }
     public enum Position { OBEN_LINKS, OBEN_MITTE, OBEN_RECHTS, MITTE_LINKS, MITTE_RECHTS, MITTE }
 
@@ -62,7 +70,7 @@ public class Settings {
             500_000_000L, 1_000_000_000L, 10_000_000_000L, 50_000_000_000L, 100_000_000_000L};
     public boolean payShow = true;         // Show beim Bezahlen
     public boolean receiveShow = true;     // Show beim Bekommen
-    public boolean smallAmounts = true;    // auch unter Stufe 1 einen Text zeigen
+    public Accent accent = Accent.MINT;
     public Strength strength = Strength.KRASS;
     public int textSize = 100;             // Prozent
     public java.util.List<String> favorites = new java.util.ArrayList<>();
@@ -100,7 +108,8 @@ public class Settings {
         if (colorReceived == null) colorReceived = d.colorReceived;
         if (colorSent == null) colorSent = d.colorSent;
         if (colorNet == null) colorNet = d.colorNet;
-        if (tiers == null || tiers.length != d.tiers.length) tiers = d.tiers;
+        tiers = d.tiers; // feste Stufen, nicht mehr einstellbar
+        if (accent == null) accent = d.accent;
         durationSeconds = clamp(durationSeconds, 3, 60);
         volume = clamp(volume, 0, 100);
         scale = clamp(scale, 50, 200);

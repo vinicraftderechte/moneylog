@@ -1,4 +1,4 @@
-# BrokeFriends 1.22 (HugoSMP)
+# BrokeFriends 1.22.1 (HugoSMP)
 
 Client-Mod (Fabric) für Minecraft 26.2.
 

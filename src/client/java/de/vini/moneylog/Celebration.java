@@ -38,7 +38,6 @@ public final class Celebration {
         boolean paid = p.direction() == Direction.SENT;
         if (!s.enabled || (paid ? !s.payShow : !s.receiveShow)) return;
         int tier = s.tier(p.amount());
-        if (tier == 0 && !s.smallAmounts) return;
         String headline = shortMoney(p.amount()) + (paid ? " an " + p.player() + " gepayt" : " von " + p.player() + " bekommen");
         add(new Show(headline, (paid ? PAID : GOT)[tier], paid ? s.colorSent.argb : s.colorReceived.argb, tier, length(tier)));
     }
