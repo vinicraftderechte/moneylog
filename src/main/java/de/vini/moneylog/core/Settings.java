@@ -17,6 +17,14 @@ public class Settings {
         }
     }
 
+    public enum Strength {
+        WENIG(0.4f), NORMAL(0.7f), KRASS(1f);
+
+        public final float factor;
+
+        Strength(float factor) { this.factor = factor; }
+    }
+
     public enum Display { BEIDES, NUR_CHAT, NUR_OVERLAY }
     public enum Position { OBEN_LINKS, OBEN_MITTE, OBEN_RECHTS, MITTE_LINKS, MITTE_RECHTS }
     public enum Basis { BEKOMMEN, PLUS }
@@ -42,7 +50,14 @@ public class Settings {
     public boolean animations = true;
     public boolean flyIn = true;           // Zahlen fliegen rein
     public Basis basis = Basis.BEKOMMEN;
-    public long[] tiers = {1_000_000L, 50_000_000L, 100_000_000L, 500_000_000L, 1_000_000_000L};
+    public long[] tiers = {1_000_000L, 5_000_000L, 10_000_000L, 50_000_000L, 100_000_000L,
+            500_000_000L, 1_000_000_000L, 10_000_000_000L, 50_000_000_000L, 100_000_000_000L};
+    public boolean payShow = true;         // Show beim Bezahlen
+    public boolean receiveShow = true;     // Show beim Bekommen
+    public boolean smallAmounts = true;    // auch unter Stufe 1 einen Text zeigen
+    public Strength strength = Strength.KRASS;
+    public int textSize = 100;             // Prozent
+    public java.util.List<String> favorites = new java.util.ArrayList<>();
     public int scale = 100;                // Prozent
     public int opacity = 70;               // Prozent
     public Tint colorReceived = Tint.GRUEN;
@@ -60,6 +75,9 @@ public class Settings {
     public Settings fix() {
         Settings d = new Settings();
         if (server == null) server = d.server;
+        if (strength == null) strength = d.strength;
+        if (favorites == null) favorites = d.favorites;
+        textSize = clamp(textSize, 50, 150);
         if (display == null) display = d.display;
         if (position == null) position = d.position;
         if (basis == null) basis = d.basis;
@@ -76,7 +94,7 @@ public class Settings {
         return this;
     }
 
-    /** 0 = keine Stufe, 1 bis 5 = höchste erreichte Stufe. */
+    /** 0 = keine Stufe, 1 bis 10 = höchste erreichte Stufe. */
     public int tier(BigDecimal amount) {
         int tier = 0;
         for (int i = 0; i < tiers.length; i++) {

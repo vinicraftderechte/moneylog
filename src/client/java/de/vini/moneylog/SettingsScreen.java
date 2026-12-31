@@ -24,6 +24,11 @@ public class SettingsScreen extends Screen {
     private int tab;
     private int slot;
 
+    public SettingsScreen(Screen parent, int tab) {
+        this(parent);
+        this.tab = tab;
+    }
+
     public SettingsScreen(Screen parent) {
         super(Component.literal("HugoSMP MoneyLog"));
         this.parent = parent;
@@ -92,7 +97,7 @@ public class SettingsScreen extends Screen {
         int bottom = height - 28;
         addRenderableWidget(Button.builder(Component.literal("Vorschau"), b -> {
             Storage.save();
-            long amount = tab == 3 ? s.tiers[s.tiers.length - 1] : s.tiers[2];
+            long amount = tab == 3 ? s.tiers[s.tiers.length - 1] : s.tiers[4];
             ResultOverlay.show(new ResultData("TEST", BigDecimal.valueOf(amount), BigDecimal.valueOf(3), 2, null));
             minecraft.setScreenAndShow(null);
         }).bounds(width / 2 - 154, bottom, W, 20).build());
@@ -149,9 +154,11 @@ public class SettingsScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.centeredText(font, "HugoSMP MoneyLog", width / 2, 8, 0xFFFFAA00);
+        graphics.fill(width / 2 - 214, 2, width / 2 + 214, height - 2, 0xDD1C1418);
+        graphics.fill(width / 2 - 214, 2, width / 2 + 214, 3, 0xFF7DF0BE);
+        graphics.centeredText(font, Brand.NAME + " " + Brand.VERSION, width / 2, 8, 0xFFFFAA00);
         if (tab == 3) {
-            graphics.centeredText(font, "Stufe 1 bis 5: Sterne, Konfetti, Feuerwerk, Geldregen, alles", width / 2, height - 42, 0xFFAAAAAA);
+            graphics.centeredText(font, "10 Stufen: jede bringt mehr Effekte", width / 2, height - 42, 0xFFAAAAAA);
         }
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
     }

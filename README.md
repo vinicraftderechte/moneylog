@@ -1,4 +1,4 @@
-# HugoSMP MoneyLog 1.21
+# HugoSMP MoneyLog 1.21.1
 
 Client-Mod (Fabric) für Minecraft 26.2.
 
@@ -7,6 +7,8 @@ Client-Mod (Fabric) für Minecraft 26.2.
 
 ## Befehle
 - `/moneylog mit Spielername` oder `/moneylog Spielername` – alle Seiten abrufen und zusammenrechnen
+- Taste **K** – Menü öffnen (änderbar)
+- `/test moneylog pay 1b` / `get 1b` – Show testen
 - `/moneylog stop` – abbrechen
 - `/moneylog config` – Einstellungen (auch über Mod Menu)
 - `/moneylog verlauf` – die letzten 10 Ergebnisse

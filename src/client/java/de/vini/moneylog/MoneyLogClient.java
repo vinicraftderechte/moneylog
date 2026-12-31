@@ -9,7 +9,9 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.resources.Identifier;
 import de.vini.moneylog.core.ChatLines;
+import de.vini.moneylog.core.Direction;
 import de.vini.moneylog.core.MoneyCalculator;
+import de.vini.moneylog.core.PayMessages;
 import de.vini.moneylog.core.PageManager;
 import de.vini.moneylog.core.TransactionParser;
 import net.fabricmc.api.ClientModInitializer;
@@ -32,6 +34,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MoneyLogClient implements ClientModInitializer {
+    static KeyMapping openKey;
+    private static MoneyLogClient instance;
     private final PageManager pages = new PageManager();
     private final List<String> debug = new ArrayList<>();
     private int announcedPage;
@@ -39,6 +43,7 @@ public class MoneyLogClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        instance = this;
         ResultOverlay.register();
         KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath("hugosmp_moneylog", "main"));
@@ -46,7 +51,10 @@ public class MoneyLogClient implements ClientModInitializer {
                 InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
         KeyMapping lastKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.last",
                 InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
+        openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.open",
+                InputConstants.Type.KEYSYM, InputConstants.KEY_K, category));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (openKey.consumeClick()) openSettings = true;
             while (stopKey.consumeClick()) command("stop");
             while (lastKey.consumeClick()) showLast();
         });
@@ -88,7 +96,13 @@ public class MoneyLogClient implements ClientModInitializer {
         });
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (overlay || !pages.isRunning()) return;
+            if (overlay) return;
+            // Show beim Bezahlen oder Bekommen
+            for (String line : message.getString().split("\n")) {
+                PayMessages.Payment payment = PayMessages.parse(line);
+                if (payment != null) Celebration.payment(payment);
+            }
+            if (!pages.isRunning()) return;
             List<ChatLines.Segment> segments = new ArrayList<>();
             collect(message, null, segments);
             for (ChatLines.Line line : ChatLines.split(segments)) {
@@ -137,7 +151,7 @@ public class MoneyLogClient implements ClientModInitializer {
     private void tick(Minecraft client) {
         if (openSettings) {
             openSettings = false;
-            client.setScreenAndShow(new SettingsScreen(null));
+            client.setScreenAndShow(new DashboardScreen(null));
         }
         if (client.player == null || client.getConnection() == null) return;
         if (pages.isRunning()) {
@@ -201,8 +215,26 @@ public class MoneyLogClient implements ClientModInitializer {
         }
     }
 
+    /** Für die Knöpfe im Menü. */
+    static void run(String action) {
+        switch (action) {
+            case "last" -> instance.showLast();
+            case "history" -> instance.history();
+            default -> instance.command(action);
+        }
+    }
+
+    static void preview(boolean paid, BigDecimal amount) {
+        Celebration.payment(new PayMessages.Payment(paid ? Direction.SENT : Direction.RECEIVED, "Steve", amount));
+    }
+
     private void test(String input) {
         String[] parts = input.trim().split("\\s+");
+        if (parts.length == 2 && (parts[0].equalsIgnoreCase("pay") || parts[0].equalsIgnoreCase("get"))) {
+            BigDecimal amount = Money.parse(parts[1]);
+            if (amount != null) preview(parts[0].equalsIgnoreCase("pay"), amount);
+            return;
+        }
         BigDecimal received = Money.parse(parts[0]);
         BigDecimal sent = parts.length > 1 ? Money.parse(parts[1]) : BigDecimal.ZERO;
         if (received == null || sent == null || parts.length > 2) {

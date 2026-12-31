@@ -198,8 +198,23 @@ class MoneyLogTest {
         Settings settings = new Settings();
         assertEquals(0, settings.tier(new BigDecimal("999999")));
         assertEquals(1, settings.tier(new BigDecimal("1000000")));
-        assertEquals(3, settings.tier(new BigDecimal("100000000")));
-        assertEquals(5, settings.tier(new BigDecimal("2000000000")));
+        assertEquals(5, settings.tier(new BigDecimal("100000000")));
+        assertEquals(7, settings.tier(new BigDecimal("1000000000")));
+        assertEquals(10, settings.tier(new BigDecimal("100000000000")));
+    }
+
+    @Test
+    void livePayMessages() {
+        PayMessages.Payment in = PayMessages.parse("KaiDerBauer hat dir $20.000 gezahlt.");
+        assertEquals(Direction.RECEIVED, in.direction());
+        assertEquals("KaiDerBauer", in.player());
+        assertMoney("20000", in.amount());
+        PayMessages.Payment out = PayMessages.parse("[HugoSMP] Du hast Steve $1,5M gezahlt.");
+        assertEquals(Direction.SENT, out.direction());
+        assertMoney("1500000", out.amount());
+        assertEquals("Alex", PayMessages.parse("Du hast $5 an Alex gesendet!").player());
+        assertEquals(null, PayMessages.parse("Steve » du hast Alex $5 gezahlt"));
+        assertEquals(null, PayMessages.parse("[HugoSMP] +$13.440 (Basis: $11.200)"));
     }
 
     @Test
