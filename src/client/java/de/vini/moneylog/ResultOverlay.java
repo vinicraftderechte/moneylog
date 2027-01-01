@@ -24,7 +24,8 @@ public final class ResultOverlay {
     private static int tier;
     private static String progressText;
 
-    private record Row(String text, int color) {
+    /** Eine Zeile der Karte: Symbol, Beschriftung links, Wert rechts. */
+    private record Row(String icon, String label, String value, int color) {
     }
 
     public static void register() {
@@ -52,78 +53,96 @@ public final class ResultOverlay {
         Font font = Minecraft.getInstance().font;
         Celebration.render(graphics);
         if (progressText != null && s.progress) {
-            panel(graphics, font, s, List.of(new Row(progressText, 0xFFFFFFFF)), DONE);
+            card(graphics, font, s, "Lade ...", progressText, s.accent.argb, List.of(), DONE, -1);
             return;
         }
         if (result == null) return;
         long age = System.currentTimeMillis() - shownAt;
-        if (age > s.durationSeconds * 1000L) {
+        long total = s.durationSeconds * 1000L;
+        if (age > total) {
             result = null;
             return;
         }
-        if (s.display != Settings.Display.NUR_CHAT) panel(graphics, font, s, rows(s, age), s.flyIn ? age : DONE);
+        if (s.display == Settings.Display.NUR_CHAT) return;
+        int titleColor = s.animations && tier >= 7 ? Celebration.rainbow(age) : 0xFFFFC14A;
+        String name = s.showName ? result.player() : "Money Log";
+        card(graphics, font, s, Celebration.phrase(s.animations ? tier : 0), name, titleColor,
+                rows(s), s.flyIn ? age : DONE, 1 - age / (float) total);
     }
 
-    private static List<Row> rows(Settings s, long age) {
+    private static List<Row> rows(Settings s) {
         List<Row> rows = new ArrayList<>();
-        int titleColor = s.animations && tier >= 7 ? Celebration.rainbow(age) : 0xFFFFAA00;
-        rows.add(new Row(Celebration.phrase(s.animations ? tier : 0), titleColor));
-        if (s.showName) rows.add(new Row(result.player(), 0xFFFFFFFF));
-        if (s.showReceived) rows.add(new Row("Bekommen: " + Money.format(result.received(), s.shortNumbers), s.colorReceived.argb));
-        if (s.showSent) rows.add(new Row("Gezahlt: " + Money.format(result.sent(), s.shortNumbers), s.colorSent.argb));
+        if (s.showReceived) rows.add(new Row("down", "Bekommen", Money.format(result.received(), s.shortNumbers), s.colorReceived.argb));
+        if (s.showSent) rows.add(new Row("up", "Gezahlt", Money.format(result.sent(), s.shortNumbers), s.colorSent.argb));
         if (s.showNet) {
-            String label = result.net().signum() < 0 ? "Minus: " : "Plus: ";
-            rows.add(new Row(label + Money.format(result.net().abs(), s.shortNumbers), s.colorNet.argb));
+            String label = result.net().signum() < 0 ? "Minus" : "Plus";
+            rows.add(new Row("plus", label, Money.format(result.net().abs(), s.shortNumbers), s.colorNet.argb));
         }
-        if (s.showCount) rows.add(new Row(result.count() + " Zahlungen", 0xFFAAAAAA));
-        if (result.warning() != null) rows.add(new Row("Unvollständig! Siehe Chat", 0xFFFF5555));
+        if (s.showCount) rows.add(new Row("count", "Zahlungen", String.valueOf(result.count()), 0xFFB8B0B6));
+        if (result.warning() != null) rows.add(new Row("stop", "Unvollständig", "Siehe Chat", 0xFFFF5555));
         return rows;
     }
 
-    private static void panel(GuiGraphicsExtractor graphics, Font font, Settings s, List<Row> rows, long age) {
-        int width = 0;
-        for (Row row : rows) width = Math.max(width, font.width(row.text()));
-        width += 10;
-        int height = rows.size() * 11 + 8;
-        float scale = s.scale / 100f;
-        int screenWidth = graphics.guiWidth();
-        int screenHeight = graphics.guiHeight();
+    /** rest ist die übrige Anzeigezeit von 1 bis 0, kleiner als 0 heißt ohne Zeitbalken. */
+    private static void card(GuiGraphicsExtractor g, Font font, Settings s, String title, String sub, int titleColor,
+                             List<Row> rows, long age, float rest) {
+        int width = Math.max(170, 44 + Math.max(font.width(title), font.width(sub)));
+        for (Row row : rows) width = Math.max(width, 56 + font.width(row.label()) + font.width(row.value()));
+        int height = 36 + rows.size() * 20 + (rows.isEmpty() ? 0 : 6);
+
+        float gui = (float) Minecraft.getInstance().getWindow().getGuiScale();
+        float k = Math.max(1, Math.round(gui * s.scale / 100f * 2) / 2f);
+        float scale = k / gui;
+        int screenWidth = g.guiWidth();
+        int screenHeight = g.guiHeight();
         boolean center = s.position == Settings.Position.MITTE;
+        boolean fromLeft = s.position == Settings.Position.OBEN_LINKS || s.position == Settings.Position.MITTE_LINKS;
         float x = switch (s.position) {
-            case OBEN_LINKS, MITTE_LINKS -> 4;
+            case OBEN_LINKS, MITTE_LINKS -> 6;
             case OBEN_MITTE, MITTE -> (screenWidth - width * scale) / 2;
-            default -> screenWidth - width * scale - 4;
+            default -> screenWidth - width * scale - 6;
         };
         float y = switch (s.position) {
             case MITTE_LINKS, MITTE_RECHTS, MITTE -> (screenHeight - height * scale) / 2;
-            default -> 4;
+            default -> 6;
         };
-        graphics.pose().pushMatrix();
-        graphics.pose().translate(x, y);
-        graphics.pose().scale(scale, scale);
-        graphics.fill(0, 0, width, height, (s.opacity * 255 / 100) << 24);
-        graphics.fill(0, 0, 2, height, 0xFF7DF0BE);
-        // Zeilen fliegen von der näheren Bildschirmseite herein
-        boolean fromLeft = s.position == Settings.Position.OBEN_LINKS || s.position == Settings.Position.MITTE_LINKS;
-        float distance = fromLeft ? -(x / scale + width) : (screenWidth - x) / scale;
-        int rowY = 5;
+        // Die ganze Karte gleitet herein und bremst am Ende ab
+        float enter = age == DONE ? 1 : Math.min(1f, age / (float) FLY_MS);
+        float missing = (1 - enter) * (1 - enter) * (1 - enter);
+        if (center || s.position == Settings.Position.OBEN_MITTE) y += missing * (center ? 50 : -(height * scale + y));
+        else x += missing * (fromLeft ? -(width * scale + 8) : width * scale + 8);
+
+        Ui.k = k;
+        g.pose().pushMatrix();
+        g.pose().translate(Math.round(x * gui) / gui, Math.round(y * gui) / gui);
+        g.pose().scale(scale, scale);
+        int alpha = s.opacity * 255 / 100;
+        Ui.panel(g, 0, 0, width, height, 10, Ui.alpha(0x241719, alpha), 0x50FFFFFF);
+        Ui.panel(g, 8, 8, 22, 22, 7, Ui.alpha(titleColor, 0x26), Ui.alpha(titleColor, 0x70));
+        Ui.icon(g, "coin", 13, 13, 12, titleColor);
+        g.text(font, title, 37, 10, titleColor, false);
+        g.text(font, sub, 37, 21, 0xFFF4F0F2, false);
+        int rowY = 35;
         int index = 0;
         for (Row row : rows) {
-            long t = age == DONE ? FLY_MS : age - index * FLY_DELAY_MS;
+            // Zeilen kommen nacheinander
+            long t = age == DONE ? FLY_MS : age - 150 - index * FLY_DELAY_MS;
             if (t > 0) {
                 float progress = Math.min(1f, t / (float) FLY_MS);
-                float rest = (1 - progress) * (1 - progress) * (1 - progress); // bremst am Ende ab
-                if (center) {
-                    // von unten in die Mitte schweben
-                    graphics.text(font, row.text(), (width - font.width(row.text())) / 2, rowY + Math.round(60 * rest), row.color());
-                } else {
-                    graphics.text(font, row.text(), 5 + Math.round(distance * rest), rowY, row.color());
-                }
+                int shift = Math.round(14 * (1 - progress) * (1 - progress));
+                Ui.panel(g, 6, rowY + shift, width - 12, 18, 6, 0x14FFFFFF, 0x1CFFFFFF);
+                Ui.icon(g, row.icon(), 12, rowY + shift + 4, 10, row.color());
+                g.text(font, row.label(), 27, rowY + shift + 5, 0xFFB8B0B6, false);
+                g.text(font, row.value(), width - 12 - font.width(row.value()), rowY + shift + 5, row.color(), false);
             }
-            rowY += 11;
+            rowY += 20;
             index++;
         }
-        graphics.pose().popMatrix();
+        if (rest >= 0) {
+            int bar = Math.round((width - 20) * rest);
+            if (bar > 0) g.fill(10, height - 3, 10 + bar, height - 2, s.accent.argb);
+        }
+        g.pose().popMatrix();
     }
 
     private ResultOverlay() {

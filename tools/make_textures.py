@@ -213,12 +213,17 @@ os.makedirs(ROOT + "/circle", exist_ok=True)
 for name, fn in ICONS.items():
     pen = Pen()
     fn(pen)
-    for px in range(12, 145, 6):
+    for px in range(12, 145 if name == "logo" else 73, 6):
         white(pen.mask.resize((px, px), Image.LANCZOS)).save(f"{ROOT}/icon/{name}_{px}.png", optimize=True)
 for r in range(1, 73):
     big = Image.new("L", (2 * r * 8, 2 * r * 8), 0)
     ImageDraw.Draw(big).ellipse((0, 0, 2 * r * 8 - 1, 2 * r * 8 - 1), fill=255)
     white(big.resize((2 * r, 2 * r), Image.BOX)).save(f"{ROOT}/circle/{r}.png", optimize=True)
+    for t in (1, 2):  # dünner Rand, 1 oder 2 Pixel dick
+        ring = big.copy()
+        if r > t:
+            ImageDraw.Draw(ring).ellipse((t * 8, t * 8, (2 * r - t) * 8 - 1, (2 * r - t) * 8 - 1), fill=0)
+        white(ring.resize((2 * r, 2 * r), Image.BOX)).save(f"{ROOT}/circle/ring{t}_{r}.png", optimize=True)
 
 if __name__ == "__main__" and os.environ.get("SHEET"):
     names = list(ICONS)

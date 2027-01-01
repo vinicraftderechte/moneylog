@@ -28,6 +28,8 @@ public class DashboardScreen extends Screen {
     private static final int GREY = 0xFF9C929A;
     private static final int PANEL = 0x12FFFFFF;
     private static final int HOVER = 0x26FFFFFF;
+    private static final int LINE = 0x22FFFFFF;
+    private static final int LINE_HOVER = 0x66FFFFFF;
     private static final int ROWS = 8;
     private static final String LOG = "Money Log";
     private static final String PAY = "Payments";
@@ -179,7 +181,7 @@ public class DashboardScreen extends Screen {
         g.pose().translate(left, top);
         g.pose().scale(scale, scale);
 
-        Ui.round(g, 0, 0, W, H, 14, 0xF01D1417);
+        Ui.panel(g, 0, 0, W, H, 14, 0xDC241719, 0x38FFFFFF);
         // Unter einem offenen Fenster darf nichts aufleuchten
         boolean blocked = editing != null || waitingForKey;
         int hx = blocked ? -1 : mx;
@@ -204,14 +206,14 @@ public class DashboardScreen extends Screen {
         g.text(font, "Friends", font.width("Broke"), 0, accent, false);
         g.pose().popMatrix();
         int x = 40 + (int) (font.width(Brand.NAME) * 1.5f) + 9;
-        Ui.round(g, x, 9, font.width(Brand.VERSION) + 12, 16, 8, Ui.alpha(accent, 0x2A));
-        g.text(font, Brand.VERSION, x + 6, 13, accent, false);
+        Ui.panel(g, x, 9, font.width(Brand.VERSION) + 12, 16, 6, 0xFFFFC14A, 0xFFFFD780);
+        g.text(font, Brand.VERSION, x + 6, 13, 0xFF241400, false);
         x += font.width(Brand.VERSION) + 18;
-        Ui.round(g, x, 9, font.width(s.server.title) + 22, 16, 8, PANEL);
+        Ui.panel(g, x, 9, font.width(s.server.title) + 22, 16, 8, PANEL, LINE);
         Ui.round(g, x + 7, 15, 4, 4, 2, 0xFF4CE08A);
         g.text(font, s.server.title, x + 15, 13, WHITE, false);
 
-        Ui.round(g, 300, 8, 306, 18, 7, search.isEmpty() ? PANEL : HOVER);
+        Ui.panel(g, 300, 8, 306, 18, 7, search.isEmpty() ? PANEL : HOVER, search.isEmpty() ? LINE : Ui.alpha(accent, 0xA0));
         Ui.icon(g, "search", 308, 12, 10, search.isEmpty() ? GREY : accent);
         g.text(font, search.isEmpty() ? "Suchen ... (einfach lostippen)" : search + "_", 323, 13, search.isEmpty() ? GREY : WHITE, false);
         squareButton(g, mx, my, 612, 8, "gear", () -> open(GENERAL));
@@ -228,16 +230,17 @@ public class DashboardScreen extends Screen {
 
     private void squareButton(GuiGraphicsExtractor g, int mx, int my, int x, int y, String icon, Runnable action) {
         float hover = fade("sq" + x + ":" + y, over(mx, my, x, y, 18, 18));
-        Ui.round(g, x, y, 18, 18, 7, Ui.mix(PANEL, HOVER, hover));
+        Ui.panel(g, x, y, 18, 18, 7, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
         Ui.icon(g, icon, x + 4, y + 4, 10, WHITE);
         hits.add(new Hit(x, y, 18, 18, action));
     }
 
     private void overview(GuiGraphicsExtractor g, int mx, int my) {
         // Favoriten
-        g.text(font, "Favoriten", 14, 36, 0xFFFFC14A, false);
+        Ui.icon(g, "spark", 13, 35, 10, 0xFFFFC14A);
+        g.text(font, "Favoriten", 26, 36, 0xFFFFC14A, false);
         List<String> favorites = Storage.settings().favorites;
-        int x = 70;
+        int x = 80;
         for (Module module : modules) {
             if (!favorites.contains(module.title())) continue;
             int w = font.width(module.title()) + 14;
@@ -245,10 +248,15 @@ public class DashboardScreen extends Screen {
             button(g, mx, my, x, 32, w, module.title(), false, () -> click(module));
             x += w + 4;
         }
-        if (x == 70) g.text(font, "+ Herz auf einer Kachel", 70, 36, GREY, false);
+        if (x == 80) {
+            int w = font.width("+ Herz auf einer Kachel") + 14;
+            Ui.outline(g, x, 32, w, 16, 6, LINE);
+            g.text(font, "+ Herz auf einer Kachel", x + 7, 36, GREY, false);
+        }
 
-        Ui.round(g, 8, 52, 624, 60, 10, 0x14FFC14A);
-        g.text(font, LOG, 17, 58, 0xFFFFC14A, false);
+        Ui.panel(g, 8, 52, 624, 60, 10, 0x12FFC14A, 0x70FFC14A);
+        Ui.icon(g, "coin", 16, 57, 10, 0xFFFFC14A);
+        g.text(font, LOG, 30, 58, 0xFFFFC14A, false);
         card(g, mx, my, 14, 72, 200, "Letztes Ergebnis", "Nochmal zeigen", "replay", 0xFF62B6FF, () -> {
             onClose();
             MoneyLogClient.run("last");
@@ -261,7 +269,7 @@ public class DashboardScreen extends Screen {
 
         for (int c = 0; c < 5; c++) {
             int cx = 8 + c * 126;
-            Ui.round(g, cx, 118, 120, 208, 10, 0x0CFFFFFF);
+            Ui.panel(g, cx, 118, 120, 208, 10, 0x0AFFFFFF, LINE);
             Ui.icon(g, c == 0 ? "coin" : "soon", cx + 8, 124, 10, c == 0 ? 0xFFFFC14A : GREY);
             g.text(font, c == 0 ? "Geld" : "Kommt noch", cx + 22, 125, c == 0 ? WHITE : GREY, false);
         }
@@ -273,7 +281,7 @@ public class DashboardScreen extends Screen {
     private void card(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String title, String text,
                       String icon, int color, Runnable action) {
         float hover = fade("card" + x + ":" + y, over(mx, my, x, y, w, 29));
-        Ui.round(g, x, y, w, 29, 8, Ui.mix(PANEL, HOVER, hover));
+        Ui.panel(g, x, y, w, 29, 8, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
         iconBox(g, x + 5, y + 5, icon, color);
         g.text(font, title, x + 29, y + 5, WHITE, false);
         g.text(font, text, x + 29, y + 17, GREY, false);
@@ -281,7 +289,7 @@ public class DashboardScreen extends Screen {
     }
 
     private void iconBox(GuiGraphicsExtractor g, int x, int y, String icon, int color) {
-        Ui.round(g, x, y, 19, 19, 6, Ui.alpha(color, 0x26));
+        Ui.panel(g, x, y, 19, 19, 6, Ui.alpha(color, 0x22), Ui.alpha(color, 0x50));
         Ui.icon(g, icon, x + 4, y + 4, 11, color);
     }
 
@@ -289,7 +297,7 @@ public class DashboardScreen extends Screen {
     private void grid(GuiGraphicsExtractor g, int mx, int my) {
         String wanted = search.toLowerCase(Locale.GERMANY);
         String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? page : "Geld  >  " + page;
-        Ui.round(g, 8, 31, 624, 295, 10, 0x0CFFFFFF);
+        Ui.panel(g, 8, 31, 624, 295, 10, 0x0AFFFFFF, LINE);
         button(g, mx, my, 14, 37, 70, "< Zurück", true, () -> open(null));
         g.text(font, title, 94, 41, WHITE, false);
         int index = 0;
@@ -307,7 +315,7 @@ public class DashboardScreen extends Screen {
         List<String> favorites = Storage.settings().favorites;
         boolean on = module.toggle() == null || module.toggle().getAsBoolean();
         float hover = fade("tile" + module.title(), over(mx, my, x, y, 201, 29));
-        Ui.round(g, x, y, 201, 29, 8, Ui.mix(PANEL, HOVER, hover));
+        Ui.panel(g, x, y, 201, 29, 8, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
 
         int color = module.color();
         String value = module.text();
@@ -362,7 +370,7 @@ public class DashboardScreen extends Screen {
         int px = 180;
         int py = (H - ph) / 2;
         g.fill(0, 0, W, H, 0x90000000);
-        Ui.round(g, px, py, 280, ph, 12, 0xFF2C1F24);
+        Ui.panel(g, px, py, 280, ph, 12, 0xFF2C1F24, 0x50FFFFFF);
         g.text(font, editing.title(), px + 12, py + 11, WHITE, false);
         squareButton(g, mx, my, px + 256, py + 6, "stop", () -> editing = null);
 
@@ -426,7 +434,7 @@ public class DashboardScreen extends Screen {
     private void keyPrompt(GuiGraphicsExtractor g) {
         hits.clear();
         g.fill(0, 0, W, H, 0x90000000);
-        Ui.round(g, 170, 150, 300, 56, 12, 0xFF2C1F24);
+        Ui.panel(g, 170, 150, 300, 56, 12, 0xFF2C1F24, 0x50FFFFFF);
         g.centeredText(font, "Drücke eine beliebige Taste zum Öffnen", W / 2, 164, WHITE);
         g.centeredText(font, "Esc = abbrechen", W / 2, 186, GREY);
     }
@@ -435,7 +443,7 @@ public class DashboardScreen extends Screen {
         float hover = fade("btn" + x + ":" + y, over(mx, my, x, y, w, 16));
         int accent = accent();
         int fill = filled ? Ui.mix(accent, 0xFFFFFFFF, 0.3f * hover) : Ui.mix(PANEL, HOVER, hover);
-        Ui.round(g, x, y, w, 16, 8, fill);
+        Ui.panel(g, x, y, w, 16, 7, fill, filled ? fill : Ui.mix(LINE, LINE_HOVER, hover));
         g.text(font, label, x + (w - font.width(label)) / 2, y + 4, filled ? 0xFF14080C : WHITE, false);
         hits.add(new Hit(x, y, w, 16, action));
     }
