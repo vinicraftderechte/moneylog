@@ -364,6 +364,17 @@ public class DashboardScreen extends Screen {
         return result;
     }
 
+    /** Kachel ohne Herz, für die Liste der laufenden Module. */
+    private void card(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String title, String text,
+                      String icon, int color, Runnable action) {
+        float hover = fade("card" + x + ":" + y, over(mx, my, x, y, w, 29));
+        Ui.panel(g, x, y, w, 29, 8, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
+        iconBox(g, x + 5, y + 5, icon, color);
+        g.text(font, title, x + 29, y + 5, WHITE, false);
+        g.text(font, text, x + 29, y + 17, 0xFF55E08A, false);
+        hits.add(new Hit(x, y, w, 29, action));
+    }
+
     private void iconBox(GuiGraphicsExtractor g, int x, int y, String icon, int color) {
         Ui.panel(g, x, y, 19, 19, 6, Ui.alpha(color, 0x22), Ui.alpha(color, 0x50));
         Ui.icon(g, icon, x + 4, y + 4, 11, color);
