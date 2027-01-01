@@ -56,6 +56,11 @@ public final class Celebration {
         if (messages.size() < 5) messages.add(new Show(headline, m.text(), s.accent.argb, 0, s.msgSeconds * 1000L));
     }
 
+    /** Eigene Hinweise der Mod, z. B. Tagesabschluss. */
+    public static void notice(String headline, String text, int color) {
+        if (messages.size() < 5) messages.add(new Show(headline, text, color, 0, 6000));
+    }
+
     /** Nur die Effekte hinter dem MoneyLog-Ergebnis. */
     public static void effectsOnly(int tier) {
         if (tier > 0) add(new Show(null, null, 0, tier, length(tier)));

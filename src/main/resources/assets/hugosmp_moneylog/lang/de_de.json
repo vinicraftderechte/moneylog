@@ -5,5 +5,8 @@
   "key.hugosmp_moneylog.open": "Menü öffnen",
   "key.hugosmp_moneylog.module_log": "Money Log öffnen",
   "key.hugosmp_moneylog.module_pay": "Payments öffnen",
-  "key.hugosmp_moneylog.module_msg": "Messages öffnen"
+  "key.hugosmp_moneylog.module_msg": "Messages öffnen",
+  "key.hugosmp_moneylog.module_save": "Sparziel öffnen",
+  "key.hugosmp_moneylog.module_debts": "Schulden öffnen",
+  "key.hugosmp_moneylog.module_top": "Top-Spender öffnen"
 }

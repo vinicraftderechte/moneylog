@@ -50,6 +50,7 @@ public final class ResultOverlay {
     private static void render(GuiGraphicsExtractor graphics) {
         Settings s = Storage.settings();
         Font font = Minecraft.getInstance().font;
+        Savings.render(graphics);
         Celebration.render(graphics);
         if (progressText != null && s.progress) {
             card(graphics, font, s, "Lade ...", progressText, s.accent.argb, List.of(), DONE, DONE, -1);

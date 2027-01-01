@@ -5,5 +5,8 @@
   "key.hugosmp_moneylog.open": "Menü öffnen",
   "key.hugosmp_moneylog.module_log": "Open Money Log",
   "key.hugosmp_moneylog.module_pay": "Open Payments",
-  "key.hugosmp_moneylog.module_msg": "Open Messages"
+  "key.hugosmp_moneylog.module_msg": "Open Messages",
+  "key.hugosmp_moneylog.module_save": "Open savings goal",
+  "key.hugosmp_moneylog.module_debts": "Open debts",
+  "key.hugosmp_moneylog.module_top": "Open top donors"
 }

@@ -248,4 +248,29 @@ class MoneyLogTest {
         assertEquals("hallo: du", in.text());
         assertEquals(null, ChatMessages.parse("Steve » [Nachricht] Alex -> Du: fake"));
     }
+
+    @Test
+    void saleMessages() {
+        assertMoney("1296", SaleMessages.parse("[HugoSMP] +$1.296 (Basis: $810, Bonus: +$486 durch 1.6x)"));
+        assertEquals(null, SaleMessages.parse("Steve » [HugoSMP] +$1.000.000"));
+        assertEquals(null, SaleMessages.parse("[HugoSMP] Du hast $2 an ViniMiner2 gezahlt."));
+    }
+
+    @Test
+    void walletDayAndDebts() {
+        Wallet wallet = new Wallet();
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 31);
+        wallet.setGoal(new BigDecimal("100"));
+        assertTrue(!wallet.income("Alex", new BigDecimal("60"), day));
+        assertTrue(wallet.income(null, new BigDecimal("50"), day));
+        assertMoney("110", wallet.today);
+        assertTrue(wallet.rollover(day.plusDays(1)));
+        assertMoney("0", wallet.today);
+        assertMoney("110", wallet.pending.income);
+        wallet.addDebt("Alex", new BigDecimal("10"), "", false);
+        assertTrue(!wallet.settle("alex", new BigDecimal("4"), false));
+        assertTrue(!wallet.settle("Alex", new BigDecimal("99"), true));
+        assertTrue(wallet.settle("Alex", new BigDecimal("6"), false));
+        assertMoney("60", wallet.topDonors(3).get(0).getValue());
+    }
 }

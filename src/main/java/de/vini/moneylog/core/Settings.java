@@ -82,6 +82,11 @@ public class Settings {
     public boolean msgReceived = true;
     public boolean msgSent = true;
     public int msgSeconds = 5;
+    public boolean savingsEnabled = true;  // Sparziel
+    public boolean savingsBar = true;
+    public Position savingsPosition = Position.OBEN_LINKS;
+    public boolean debtsEnabled = true;
+    public boolean donorsEnabled = true;
     public Strength strength = Strength.KRASS;
     public int textSize = 100;             // Prozent
     public java.util.List<String> favorites = new java.util.ArrayList<>();
@@ -137,6 +142,7 @@ public class Settings {
         if (payPosition == null) payPosition = d.payPosition;
         if (msgPosition == null) msgPosition = d.msgPosition;
         msgSeconds = clamp(msgSeconds, 2, 30);
+        if (savingsPosition == null) savingsPosition = d.savingsPosition;
         durationSeconds = clamp(durationSeconds, 3, 60);
         volume = clamp(volume, 0, 100);
         scale = clamp(scale, 50, 200);

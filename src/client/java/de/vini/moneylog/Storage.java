@@ -3,6 +3,7 @@ package de.vini.moneylog;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import de.vini.moneylog.core.Settings;
+import de.vini.moneylog.core.Wallet;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -17,6 +18,19 @@ import java.util.List;
 public final class Storage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static Settings settings;
+    private static Wallet wallet;
+
+    public static Wallet wallet() {
+        if (wallet == null) {
+            Wallet loaded = read("brokefriends-geld.json", Wallet.class);
+            wallet = (loaded == null ? new Wallet() : loaded).fix();
+        }
+        return wallet;
+    }
+
+    public static void saveWallet() {
+        write("brokefriends-geld.json", wallet());
+    }
 
     public static Settings settings() {
         if (settings == null) {

@@ -13,6 +13,7 @@ import de.vini.moneylog.core.ChatMessages;
 import de.vini.moneylog.core.Direction;
 import de.vini.moneylog.core.MoneyCalculator;
 import de.vini.moneylog.core.PayMessages;
+import de.vini.moneylog.core.SaleMessages;
 import de.vini.moneylog.core.PageManager;
 import de.vini.moneylog.core.TransactionParser;
 import net.fabricmc.api.ClientModInitializer;
@@ -39,6 +40,7 @@ public class MoneyLogClient implements ClientModInitializer {
     /** Eigene Taste je Modul, Name ist der Seitenname im Menü. */
     static final java.util.Map<String, KeyMapping> moduleKeys = new java.util.LinkedHashMap<>();
     private String openPage;
+    private int ticks;
     private static MoneyLogClient instance;
     private final PageManager pages = new PageManager();
     private final List<String> debug = new ArrayList<>();
@@ -57,7 +59,8 @@ public class MoneyLogClient implements ClientModInitializer {
                 InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
         openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.open",
                 InputConstants.Type.KEYSYM, InputConstants.KEY_K, category));
-        for (String[] module : new String[][]{{DashboardScreen.LOG, "log"}, {DashboardScreen.PAY, "pay"}, {DashboardScreen.MSG, "msg"}}) {
+        for (String[] module : new String[][]{{DashboardScreen.LOG, "log"}, {DashboardScreen.PAY, "pay"}, {DashboardScreen.MSG, "msg"},
+                {DashboardScreen.SAVE, "save"}, {DashboardScreen.DEBTS, "debts"}, {DashboardScreen.TOP, "top"}}) {
             moduleKeys.put(module[0], KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.module_" + module[1],
                     InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category)));
         }
@@ -74,6 +77,7 @@ public class MoneyLogClient implements ClientModInitializer {
         });
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            registerModuleCommands(dispatcher);
             dispatcher.register(ClientCommands.literal("moneylog")
                 .then(ClientCommands.literal("stop").executes(ctx -> {
                     command("stop");
@@ -119,7 +123,13 @@ public class MoneyLogClient implements ClientModInitializer {
             // Show beim Bezahlen oder Bekommen
             for (String line : message.getString().split("\n")) {
                 PayMessages.Payment payment = PayMessages.parse(line);
-                if (payment != null) Celebration.payment(payment);
+                if (payment != null) {
+                    Celebration.payment(payment);
+                    if (payment.direction() == Direction.RECEIVED) Savings.received(payment.player(), payment.amount());
+                    else Savings.paid(payment.player(), payment.amount());
+                }
+                BigDecimal sale = SaleMessages.parse(line);
+                if (sale != null) Savings.received(null, sale);
             }
             if (!pages.isRunning()) return;
             List<ChatLines.Segment> segments = new ArrayList<>();
@@ -140,6 +150,86 @@ public class MoneyLogClient implements ClientModInitializer {
             pages.cancel();
             ResultOverlay.progress(null);
         });
+    }
+
+    private void openMenu(String page) {
+        openSettings = true;
+        openPage = page;
+    }
+
+    /** Jedes Modul hat seinen eigenen Befehl. Ohne Zusatz öffnet er die passende Seite. */
+    private void registerModuleCommands(com.mojang.brigadier.CommandDispatcher<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource> dispatcher) {
+        dispatcher.register(ClientCommands.literal("brokefriends").executes(ctx -> {
+            openMenu(null);
+            return 1;
+        }));
+        dispatcher.register(moduleCommand("payshow", DashboardScreen.PAY, on -> Storage.settings().payEnabled = on));
+        dispatcher.register(moduleCommand("msgshow", DashboardScreen.MSG, on -> Storage.settings().msgEnabled = on));
+        dispatcher.register(moduleCommand("topspender", DashboardScreen.TOP, on -> Storage.settings().donorsEnabled = on));
+        dispatcher.register(moduleCommand("sparziel", DashboardScreen.SAVE, on -> Storage.settings().savingsEnabled = on)
+                .then(ClientCommands.argument("betrag", StringArgumentType.word()).executes(ctx -> {
+                    BigDecimal amount = Money.parse(StringArgumentType.getString(ctx, "betrag"));
+                    if (amount == null) {
+                        say("§cBeispiel: /sparziel 10m");
+                        return 1;
+                    }
+                    Storage.wallet().setGoal(amount);
+                    Storage.saveWallet();
+                    say("§aSparziel pro Tag: " + Money.format(amount, false));
+                    return 1;
+                })));
+        var debts = moduleCommand("schulden", DashboardScreen.DEBTS, on -> Storage.settings().debtsEnabled = on);
+        for (String side : new String[]{"mir", "ich"}) {
+            boolean iOwe = side.equals("ich");
+            debts.then(ClientCommands.literal(side)
+                    .then(ClientCommands.argument("spieler", StringArgumentType.word())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getOnlinePlayerNames(), builder))
+                            .then(ClientCommands.argument("rest", StringArgumentType.greedyString()).executes(ctx -> {
+                                String[] rest = StringArgumentType.getString(ctx, "rest").trim().split("\\s+", 2);
+                                addDebt(StringArgumentType.getString(ctx, "spieler"), rest[0], rest.length > 1 ? rest[1] : "", iOwe);
+                                return 1;
+                            }))));
+        }
+        debts.then(ClientCommands.literal("weg")
+                .then(ClientCommands.argument("spieler", StringArgumentType.word()).executes(ctx -> {
+                    boolean removed = Storage.wallet().removeDebts(StringArgumentType.getString(ctx, "spieler"));
+                    Storage.saveWallet();
+                    say(removed ? "Schulden gelöscht." : "Keine Schulden mit diesem Namen.");
+                    return 1;
+                })));
+        dispatcher.register(debts);
+    }
+
+    private com.mojang.brigadier.builder.LiteralArgumentBuilder<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource> moduleCommand(
+            String name, String page, java.util.function.Consumer<Boolean> enable) {
+        return ClientCommands.literal(name)
+                .executes(ctx -> {
+                    openMenu(page);
+                    return 1;
+                })
+                .then(ClientCommands.literal("an").executes(ctx -> {
+                    enable.accept(true);
+                    Storage.save();
+                    say(page + " ist an.");
+                    return 1;
+                }))
+                .then(ClientCommands.literal("aus").executes(ctx -> {
+                    enable.accept(false);
+                    Storage.save();
+                    say(page + " ist aus.");
+                    return 1;
+                }));
+    }
+
+    private static void addDebt(String player, String amountText, String note, boolean iOwe) {
+        BigDecimal amount = Money.parse(amountText);
+        if (amount == null || amount.signum() <= 0) {
+            say("§cBeispiel: /schulden mir Name 5m Notiz");
+            return;
+        }
+        Storage.wallet().addDebt(player, amount, note, iOwe);
+        Storage.saveWallet();
+        say((iOwe ? "Du schuldest " + player + " " : player + " schuldet dir ") + Money.format(amount, false));
     }
 
     private static void privateMessage(Component message) {
@@ -179,6 +269,7 @@ public class MoneyLogClient implements ClientModInitializer {
     }
 
     private void tick(Minecraft client) {
+        if (ticks++ % 20 == 0) Savings.tick(client);
         if (openSettings) {
             openSettings = false;
             client.setScreenAndShow(new DashboardScreen(null, openPage));

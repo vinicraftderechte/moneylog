@@ -1,7 +1,9 @@
 package de.vini.moneylog;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import de.vini.moneylog.core.Money;
 import de.vini.moneylog.core.Settings;
+import de.vini.moneylog.core.Wallet;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -10,6 +12,8 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +38,9 @@ public class DashboardScreen extends Screen {
     static final String LOG = "Money Log";
     static final String PAY = "Payments";
     static final String MSG = "Messages";
+    static final String SAVE = "Sparziel";
+    static final String DEBTS = "Schulden";
+    static final String TOP = "Top-Spender";
     private static final String CHAT = "Chat";
     private static final String GENERAL = "Allgemein";
     private static final String MONEY = "Geld";
@@ -69,6 +76,9 @@ public class DashboardScreen extends Screen {
     /** Taste, die gerade neu belegt wird. */
     private KeyMapping waitingKey;
     private int activeScroll;
+    // Eingabefelder der Schulden-Seite: Name, Betrag, Notiz
+    private final String[] fields = {"", "", ""};
+    private int focus = -1;
     private long ignoreTypingUntil;
     private long resetArmedUntil;
     private float scale = 1;
@@ -101,6 +111,22 @@ public class DashboardScreen extends Screen {
 
         action(MONEY, LOG, "Verlauf", "list", gold, () -> open(LOG));
         action(MONEY, PAY, "Effekte", "coin", green, () -> open(PAY));
+        action(MONEY, SAVE, "Tagesziel", "up", violet, () -> open(SAVE));
+        action(MONEY, DEBTS, "Wer schuldet wem", "list", red, () -> open(DEBTS));
+        action(MONEY, TOP, "Wer dir gibt", "spark", blue, () -> open(TOP));
+        modules.add(new Module(SAVE, "Tagesziel", null, "coin", gold, null, null,
+                new Number(new double[]{1_000_000, 10_000_000, 100_000_000, 1_000_000_000}, 0, 1e15, "$",
+                        () -> Storage.wallet().goal.doubleValue(), v -> {
+                    Storage.wallet().setGoal(BigDecimal.valueOf(v));
+                    Storage.saveWallet();
+                }), null, null));
+        toggle(SAVE, "Balken zeigen", "Immer auf dem Bildschirm", "bar", green, () -> s.savingsBar, v -> s.savingsBar = v);
+        pick(SAVE, "Balken-Position", "pin", red, Settings.Position.values(), () -> s.savingsPosition, v -> s.savingsPosition = v, v -> nice(v.name()));
+        action(SAVE, "Heute auf 0", "Neu anfangen", "replay", red, () -> {
+            Storage.wallet().today = BigDecimal.ZERO;
+            Storage.wallet().goalAnnounced = false;
+            Storage.saveWallet();
+        });
         action(CHAT, MSG, "Nachrichten", "chat", blue, () -> open(MSG));
         toggle(MSG, "Empfangen", "Wenn dir jemand schreibt", "down", green, () -> s.msgReceived, v -> s.msgReceived = v);
         toggle(MSG, "Gesendet", "Wenn du schreibst", "up", red, () -> s.msgSent, v -> s.msgSent = v);
@@ -326,14 +352,26 @@ public class DashboardScreen extends Screen {
 
     private static boolean enabled(String module) {
         Settings s = Storage.settings();
-        return module.equals(LOG) ? s.logEnabled : module.equals(PAY) ? s.payEnabled : s.msgEnabled;
+        return switch (module) {
+            case LOG -> s.logEnabled;
+            case PAY -> s.payEnabled;
+            case MSG -> s.msgEnabled;
+            case SAVE -> s.savingsEnabled;
+            case DEBTS -> s.debtsEnabled;
+            default -> s.donorsEnabled;
+        };
     }
 
     private static void flipEnabled(String module) {
         Settings s = Storage.settings();
-        if (module.equals(LOG)) s.logEnabled = !s.logEnabled;
-        else if (module.equals(PAY)) s.payEnabled = !s.payEnabled;
-        else s.msgEnabled = !s.msgEnabled;
+        switch (module) {
+            case LOG -> s.logEnabled = !s.logEnabled;
+            case PAY -> s.payEnabled = !s.payEnabled;
+            case MSG -> s.msgEnabled = !s.msgEnabled;
+            case SAVE -> s.savingsEnabled = !s.savingsEnabled;
+            case DEBTS -> s.debtsEnabled = !s.debtsEnabled;
+            default -> s.donorsEnabled = !s.donorsEnabled;
+        }
     }
 
     /** Kopf einer Modul-Seite: eigene Taste und An/Aus. */
@@ -389,6 +427,11 @@ public class DashboardScreen extends Screen {
         button(g, mx, my, 14, 37, 70, "< Zurück", true, () -> open(null));
         g.text(font, title, 94, 41, WHITE, false);
         if (wanted.isEmpty() && !page.equals(GENERAL)) moduleHeader(g, mx, my);
+        if (wanted.isEmpty()) {
+            if (page.equals(SAVE)) savingsList(g);
+            if (page.equals(DEBTS)) debtPage(g, mx, my);
+            if (page.equals(TOP)) donorList(g, mx, my);
+        }
         int index = 0;
         for (Module module : modules) {
             boolean show = !wanted.isEmpty()
@@ -399,6 +442,102 @@ public class DashboardScreen extends Screen {
             tile(g, mx, my, module, 14 + index / ROWS * 205, 60 + index % ROWS * 33, 201);
             index++;
         }
+    }
+
+    private static String money(double value) {
+        return Money.format(BigDecimal.valueOf(value), true);
+    }
+
+    private void savingsList(GuiGraphicsExtractor g) {
+        Wallet wallet = Storage.wallet();
+        g.text(font, "Heute bekommen: " + Savings.money(wallet.today), 226, 64, 0xFFFFC14A, false);
+        g.text(font, "Letzte Tage", 226, 82, WHITE, false);
+        if (wallet.days.isEmpty()) g.text(font, "Noch kein Tag abgeschlossen.", 226, 98, GREY, false);
+        for (int i = 0; i < Math.min(11, wallet.days.size()); i++) {
+            Wallet.Day day = wallet.days.get(i);
+            int y = 96 + i * 20;
+            boolean reached = day.goal.signum() > 0 && day.income.compareTo(day.goal) >= 0;
+            Ui.panel(g, 222, y, 402, 17, 6, PANEL, LINE);
+            g.text(font, Savings.date(day.date), 230, y + 5, GREY, false);
+            g.text(font, Savings.money(day.income), 330, y + 5, reached ? 0xFF55E08A : WHITE, false);
+            if (day.goal.signum() > 0) {
+                g.text(font, reached ? "Ziel geschafft" : "Ziel " + Savings.money(day.goal), 470, y + 5, GREY, false);
+            }
+        }
+    }
+
+    private void debtPage(GuiGraphicsExtractor g, int mx, int my) {
+        int[] xs = {16, 124, 212};
+        int[] widths = {102, 82, 178};
+        String[] hints = {"Name", "Betrag (5m)", "Notiz"};
+        for (int i = 0; i < 3; i++) {
+            int field = i;
+            Ui.panel(g, xs[i], 60, widths[i], 18, 6, 0x50000000, focus == i ? accent() : LINE);
+            String shown = fields[i].isEmpty() && focus != i ? hints[i] : fields[i] + (focus == i ? "_" : "");
+            g.text(font, font.plainSubstrByWidth(shown, widths[i] - 10), xs[i] + 6, 65, fields[i].isEmpty() ? GREY : WHITE, false);
+            hits.add(new Hit(xs[i], 60, widths[i], 18, () -> focus = field));
+        }
+        button(g, mx, my, 398, 61, 108, "Schuldet mir", true, () -> addDebt(false));
+        button(g, mx, my, 512, 61, 108, "Ich schulde", false, () -> addDebt(true));
+        debtColumn(g, mx, my, 16, "Schuldet mir", false, 0xFF55E08A);
+        debtColumn(g, mx, my, 322, "Ich schulde", true, 0xFFFF6B6B);
+    }
+
+    private void debtColumn(GuiGraphicsExtractor g, int mx, int my, int x, String title, boolean iOwe, int color) {
+        List<Wallet.Debt> list = Storage.wallet().debts.stream().filter(d -> d.iOwe == iOwe).toList();
+        BigDecimal sum = list.stream().map(d -> d.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        g.text(font, title + ": " + Savings.money(sum), x + 2, 86, color, false);
+        for (int i = 0; i < Math.min(7, list.size()); i++) {
+            Wallet.Debt debt = list.get(i);
+            int y = 98 + i * 31;
+            Ui.panel(g, x, y, 298, 28, 7, PANEL, LINE);
+            g.text(font, debt.player, x + 8, y + 5, WHITE, false);
+            g.text(font, font.plainSubstrByWidth(debt.note, 250), x + 8, y + 16, GREY, false);
+            String amount = Savings.money(debt.amount);
+            g.text(font, amount, x + 272 - font.width(amount), y + 5, color, false);
+            squareButton(g, mx, my, x + 276, y + 5, "stop", () -> {
+                Storage.wallet().debts.remove(debt);
+                Storage.saveWallet();
+            });
+        }
+        if (list.isEmpty()) g.text(font, "Nichts offen.", x + 2, 102, GREY, false);
+        if (list.size() > 7) g.text(font, "+ " + (list.size() - 7) + " weitere", x + 2, 315, GREY, false);
+    }
+
+    private void addDebt(boolean iOwe) {
+        BigDecimal amount = Money.parse(fields[1]);
+        if (!fields[0].matches("\\.?[A-Za-z0-9_]{3,16}") || amount == null || amount.signum() <= 0) {
+            focus = fields[0].length() < 3 ? 0 : 1;
+            return;
+        }
+        Storage.wallet().addDebt(fields[0], amount, fields[2], iOwe);
+        Storage.saveWallet();
+        fields[0] = fields[1] = fields[2] = "";
+    }
+
+    private void donorList(GuiGraphicsExtractor g, int mx, int my) {
+        var top = Storage.wallet().topDonors(10);
+        if (top.isEmpty()) {
+            g.centeredText(font, "Noch hat dir niemand etwas gezahlt.", W / 2, 150, GREY);
+            return;
+        }
+        BigDecimal best = top.get(0).getValue();
+        for (int i = 0; i < top.size(); i++) {
+            var entry = top.get(i);
+            int y = 60 + i * 24;
+            Ui.panel(g, 16, y, 608, 21, 7, PANEL, LINE);
+            int color = i == 0 ? 0xFFFFC14A : i == 1 ? 0xFFD8D8E0 : i == 2 ? 0xFFD08A50 : GREY;
+            g.text(font, (i + 1) + ".", 24, y + 7, color, false);
+            g.text(font, entry.getKey(), 44, y + 7, WHITE, false);
+            float part = entry.getValue().divide(best, 4, RoundingMode.DOWN).floatValue();
+            Ui.round(g, 180, y + 8, Math.max(6, Math.round(340 * part)), 5, 3, i < 3 ? color : accent());
+            String amount = Savings.money(entry.getValue());
+            g.text(font, amount, 616 - font.width(amount), y + 7, 0xFF55E08A, false);
+        }
+        button(g, mx, my, 524, 305, 100, "Liste leeren", false, () -> {
+            Storage.wallet().donors.clear();
+            Storage.saveWallet();
+        });
     }
 
     private void tile(GuiGraphicsExtractor g, int mx, int my, Module module, int x, int y, int w) {
@@ -422,7 +561,8 @@ public class DashboardScreen extends Screen {
             value = "Nochmal klicken!";
             valueColor = 0xFFFF6B6B;
         } else if (module.number() != null) {
-            value = format(module.number().get().getAsDouble()) + " " + module.number().unit();
+            value = module.number().unit().equals("$") ? money(module.number().get().getAsDouble())
+                    : format(module.number().get().getAsDouble()) + " " + module.number().unit();
             valueColor = accent();
         } else if (module.pick() != null) {
             int i = module.pick().get().get();
@@ -481,14 +621,16 @@ public class DashboardScreen extends Screen {
             double current = number.get().getAsDouble();
             for (int i = 0; i < number.presets().length; i++) {
                 double preset = number.presets()[i];
-                button(g, mx, my, px + 12 + i * 65, py + 30, 61, format(preset), preset == current, () -> {
+                button(g, mx, my, px + 12 + i * 65, py + 30, 61, number.unit().equals("$") ? money(preset) : format(preset), preset == current, () -> {
                     number.set().accept(preset);
                     editing = null;
                 });
             }
-            g.text(font, "Selbst eintippen (" + format(number.min()) + " bis " + format(number.max()) + "):", px + 12, py + 53, GREY, false);
+            String hint = number.unit().equals("$") ? "Selbst eintippen, z. B. 5m oder 1,5b:"
+                    : "Selbst eintippen (" + format(number.min()) + " bis " + format(number.max()) + "):";
+            g.text(font, hint, px + 12, py + 53, GREY, false);
             Ui.round(g, px + 12, py + 66, 190, 18, 7, 0x60000000);
-            String shown = typed.isEmpty() ? format(current) : typed + "_";
+            String shown = !typed.isEmpty() ? typed + "_" : number.unit().equals("$") ? money(current) : format(current);
             g.text(font, shown, px + 19, py + 71, typed.isEmpty() ? GREY : WHITE, false);
             button(g, mx, my, px + 208, py + 67, 60, "OK", true, this::applyTyped);
             g.text(font, "Enter = OK  ·  Esc = zu", px + 12, py + 94, GREY, false);
@@ -515,7 +657,9 @@ public class DashboardScreen extends Screen {
         Number number = editing.number();
         if (number != null && !typed.isEmpty()) {
             try {
-                double value = Double.parseDouble(typed.replace(',', '.'));
+                BigDecimal parsed = number.unit().equals("$") ? Money.parse(typed) : null;
+                if (number.unit().equals("$") && parsed == null) return;
+                double value = parsed != null ? parsed.doubleValue() : Double.parseDouble(typed.replace(',', '.'));
                 number.set().accept(Math.max(number.min(), Math.min(number.max(), value)));
             } catch (NumberFormatException ignored) {
                 return; // unfertige Eingabe stehen lassen
@@ -552,6 +696,7 @@ public class DashboardScreen extends Screen {
     }
 
     private void open(String next) {
+        focus = -1;
         page = next;
         search = "";
     }
@@ -568,6 +713,7 @@ public class DashboardScreen extends Screen {
             waitingKey = null;
             return true;
         }
+        focus = -1;
         for (Hit hit : List.copyOf(hits)) {
             if (over(mx, my, hit.x(), hit.y(), hit.w(), hit.h())) {
                 hit.action().run();
@@ -600,6 +746,15 @@ public class DashboardScreen extends Screen {
             }
             return true;
         }
+        if (focus >= 0) {
+            if (event.key() == InputConstants.KEY_ESCAPE) focus = -1;
+            else if (event.key() == InputConstants.KEY_TAB) focus = (focus + 1) % 3;
+            else if (event.key() == InputConstants.KEY_RETURN) focus = focus < 2 ? focus + 1 : -1;
+            else if (event.key() == InputConstants.KEY_BACKSPACE && !fields[focus].isEmpty()) {
+                fields[focus] = fields[focus].substring(0, fields[focus].length() - 1);
+            }
+            return true;
+        }
         if (event.key() == InputConstants.KEY_ESCAPE && (page != null || !search.isEmpty())) {
             open(null);
             return true;
@@ -626,7 +781,13 @@ public class DashboardScreen extends Screen {
         if (waitingKey != null || System.currentTimeMillis() <= ignoreTypingUntil) return true;
         String c = event.codepointAsString();
         if (editing != null) {
-            if (editing.number() != null && typed.length() < 6 && c.matches("[0-9.,]")) typed += c;
+            boolean isMoney = editing.number() != null && editing.number().unit().equals("$");
+            if (editing.number() != null && typed.length() < (isMoney ? 14 : 6)
+                    && c.matches(isMoney ? "[0-9.,kKmMbBrRdDiIoO]" : "[0-9.,]")) typed += c;
+        } else if (focus >= 0) {
+            boolean fits = focus == 0 ? c.matches("[A-Za-z0-9_.]") && fields[0].length() < 17
+                    : focus == 1 ? c.matches("[0-9.,kKmMbB]") && fields[1].length() < 14 : fields[2].length() < 40;
+            if (fits) fields[focus] += c;
         } else if (search.length() < 24) {
             search += c;
         }
