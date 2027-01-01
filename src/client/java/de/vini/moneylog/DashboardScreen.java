@@ -34,6 +34,10 @@ public class DashboardScreen extends Screen {
     private static final String LOG = "Money Log";
     private static final String PAY = "Payments";
     private static final String GENERAL = "Allgemein";
+    private static final String MONEY = "Geld";
+    private static final String KEY = "Öffnungstaste";
+    private static final String RESET = "Zurücksetzen";
+    private static final int MAX_FAVORITES = 6;
 
     /** Zahl, die man auswählen oder selbst eintippen kann. */
     private record Number(double[] presets, double min, double max, String unit, DoubleSupplier get, DoubleConsumer set) {
@@ -62,6 +66,7 @@ public class DashboardScreen extends Screen {
     private String typed = "";
     private boolean waitingForKey;
     private long ignoreTypingUntil;
+    private long resetArmedUntil;
     private float scale = 1;
     private float left;
     private float top;
@@ -84,6 +89,18 @@ public class DashboardScreen extends Screen {
         int red = 0xFFFF6B6B;
         int pink = 0xFFFF86C8;
         int violet = 0xFFB59CFF;
+
+        action(MONEY, LOG, "Verlauf", "list", gold, () -> open(LOG));
+        action(MONEY, PAY, "Effekte", "coin", green, () -> open(PAY));
+        action(LOG, "Letztes Ergebnis", "Nochmal zeigen", "replay", blue, () -> {
+            onClose();
+            MoneyLogClient.run("last");
+        });
+        action(LOG, "Verlauf", "Die letzten 10", "clock", green, () -> {
+            onClose();
+            MoneyLogClient.run("history");
+        });
+        action(LOG, "Stopp", "Abfrage abbrechen", "stop", red, () -> MoneyLogClient.run("stop"));
 
         pick(LOG, "Position", "pin", red, Settings.Position.values(), () -> s.position, v -> s.position = v, v -> nice(v.name()));
         number(LOG, "Dauer", "clock", gold, new double[]{5, 10, 30, 60}, 3, 60, "Sekunden", () -> s.durationSeconds, v -> s.durationSeconds = (int) v);
@@ -109,7 +126,7 @@ public class DashboardScreen extends Screen {
         toggle(PAY, "Bekommen", "Wenn du Geld kriegst", "down", green, () -> s.receiveShow, v -> s.receiveShow = v);
         toggle(PAY, "Effekte", "Feuerwerk und Regen", "spark", pink, () -> s.animations, v -> s.animations = v);
         pick(PAY, "Stärke", "volume", gold, Settings.Strength.values(), () -> s.strength, v -> s.strength = v, v -> nice(v.name()));
-        toggle(PAY, "Reinfliegen", "Text fliegt ins Bild", "fly", blue, () -> s.flyIn, v -> s.flyIn = v);
+        toggle(PAY, "Reinfliegen", "Payments und Money Log", "fly", blue, () -> s.flyIn, v -> s.flyIn = v);
         number(PAY, "Textgröße", "text", violet, new double[]{75, 100, 125, 150}, 50, 150, "%", () -> s.textSize, v -> s.textSize = (int) v);
         toggle(PAY, "Ton", "Geräusche dazu", "sound", blue, () -> s.sound, v -> s.sound = v);
         number(PAY, "Lautstärke", "volume", green, new double[]{25, 50, 75, 100}, 0, 100, "%", () -> s.volume, v -> s.volume = (int) v);
@@ -121,6 +138,22 @@ public class DashboardScreen extends Screen {
                 new Pick(java.util.Arrays.stream(accents).map(a -> nice(a.name())).toList(),
                         java.util.Arrays.stream(accents).map(a -> a.argb).toList(),
                         () -> s.accent.ordinal(), i -> s.accent = accents[i]), null));
+        action(GENERAL, KEY, "", "power", gold, () -> waitingForKey = true);
+        pick(GENERAL, "Menügröße", "size", blue, Settings.MenuSize.values(), () -> s.menuSize, v -> s.menuSize = v,
+                v -> v == Settings.MenuSize.GROSS ? "Groß" : nice(v.name()));
+        action(GENERAL, "Favoriten leeren", "Alle Herzen entfernen", "heart", pink, () -> s.favorites.clear());
+        action(GENERAL, RESET, "Alles wie am Anfang", "replay", red, () -> {
+            if (System.currentTimeMillis() < resetArmedUntil) {
+                s.reset();
+                resetArmedUntil = 0;
+            } else {
+                resetArmedUntil = System.currentTimeMillis() + 3000;
+            }
+        });
+    }
+
+    private void action(String group, String title, String text, String icon, int color, Runnable run) {
+        modules.add(new Module(group, title, text, icon, color, null, null, null, null, run));
     }
 
     private void toggle(String group, String title, String text, String icon, int color, BooleanSupplier get, Consumer<Boolean> set) {
@@ -198,14 +231,8 @@ public class DashboardScreen extends Screen {
     private void header(GuiGraphicsExtractor g, int mx, int my) {
         Settings s = Storage.settings();
         int accent = accent();
-        Ui.icon(g, "logo", 13, 7, 22, accent);
-        g.pose().pushMatrix();
-        g.pose().translate(40, 11);
-        g.pose().scale(1.5f, 1.5f);
-        g.text(font, "Broke", 0, 0, WHITE, false);
-        g.text(font, "Friends", font.width("Broke"), 0, accent, false);
-        g.pose().popMatrix();
-        int x = 40 + (int) (font.width(Brand.NAME) * 1.5f) + 9;
+        Ui.logo(g, 12, 3);
+        int x = 12 + Ui.LOGO_WIDTH + 8;
         Ui.panel(g, x, 9, font.width(Brand.VERSION) + 12, 16, 6, 0xFFFFC14A, 0xFFFFD780);
         g.text(font, Brand.VERSION, x + 6, 13, 0xFF241400, false);
         x += font.width(Brand.VERSION) + 18;
@@ -236,56 +263,40 @@ public class DashboardScreen extends Screen {
     }
 
     private void overview(GuiGraphicsExtractor g, int mx, int my) {
-        // Favoriten
-        Ui.icon(g, "spark", 13, 35, 10, 0xFFFFC14A);
-        g.text(font, "Favoriten", 26, 36, 0xFFFFC14A, false);
-        List<String> favorites = Storage.settings().favorites;
-        int x = 80;
-        for (Module module : modules) {
-            if (!favorites.contains(module.title())) continue;
-            int w = font.width(module.title()) + 14;
-            if (x + w > W - 10) break;
-            button(g, mx, my, x, 32, w, module.title(), false, () -> click(module));
-            x += w + 4;
+        Ui.panel(g, 8, 34, 624, 79, 10, 0x12FFC14A, 0x70FFC14A);
+        Ui.icon(g, "heart", 16, 38, 9, 0xFFFF6688);
+        g.text(font, "Favoriten", 29, 39, 0xFFFFC14A, false);
+        List<Module> favorites = favorites();
+        for (int i = 0; i < favorites.size(); i++) {
+            tile(g, mx, my, favorites.get(i), 14 + i % 3 * 205, 50 + i / 3 * 31, 201);
         }
-        if (x == 80) {
-            int w = font.width("+ Herz auf einer Kachel") + 14;
-            Ui.outline(g, x, 32, w, 16, 6, LINE);
-            g.text(font, "+ Herz auf einer Kachel", x + 7, 36, GREY, false);
+        if (favorites.isEmpty()) {
+            g.centeredText(font, "Klick auf das Herz an einer Kachel, dann erscheint sie hier.", W / 2, 70, GREY);
         }
-
-        Ui.panel(g, 8, 52, 624, 60, 10, 0x12FFC14A, 0x70FFC14A);
-        Ui.icon(g, "coin", 16, 57, 10, 0xFFFFC14A);
-        g.text(font, LOG, 30, 58, 0xFFFFC14A, false);
-        card(g, mx, my, 14, 72, 200, "Letztes Ergebnis", "Nochmal zeigen", "replay", 0xFF62B6FF, () -> {
-            onClose();
-            MoneyLogClient.run("last");
-        });
-        card(g, mx, my, 220, 72, 200, "Verlauf", "Die letzten 10", "list", 0xFF55E08A, () -> {
-            onClose();
-            MoneyLogClient.run("history");
-        });
-        card(g, mx, my, 426, 72, 200, "Stopp", "Abfrage abbrechen", "stop", 0xFFFF6B6B, () -> MoneyLogClient.run("stop"));
 
         for (int c = 0; c < 5; c++) {
             int cx = 8 + c * 126;
             Ui.panel(g, cx, 118, 120, 208, 10, 0x0AFFFFFF, LINE);
             Ui.icon(g, c == 0 ? "coin" : "soon", cx + 8, 124, 10, c == 0 ? 0xFFFFC14A : GREY);
-            g.text(font, c == 0 ? "Geld" : "Kommt noch", cx + 22, 125, c == 0 ? WHITE : GREY, false);
+            g.text(font, c == 0 ? MONEY : "Kommt noch", cx + 22, 125, c == 0 ? WHITE : GREY, false);
         }
-        card(g, mx, my, 12, 138, 112, LOG, "Verlauf prüfen", "list", 0xFFFFC14A, () -> open(LOG));
-        card(g, mx, my, 12, 170, 112, PAY, "Zahl-Effekte", "coin", 0xFF55E08A, () -> open(PAY));
+        int row = 0;
+        for (Module module : modules) {
+            if (module.group().equals(MONEY)) tile(g, mx, my, module, 12, 138 + row++ * 32, 112);
+        }
     }
 
-    /** Kachel mit Symbol und zwei Zeilen. */
-    private void card(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String title, String text,
-                      String icon, int color, Runnable action) {
-        float hover = fade("card" + x + ":" + y, over(mx, my, x, y, w, 29));
-        Ui.panel(g, x, y, w, 29, 8, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
-        iconBox(g, x + 5, y + 5, icon, color);
-        g.text(font, title, x + 29, y + 5, WHITE, false);
-        g.text(font, text, x + 29, y + 17, GREY, false);
-        hits.add(new Hit(x, y, w, 29, action));
+    /** Gespeicherte Kacheln in der Reihenfolge, in der sie angeklickt wurden. */
+    private List<Module> favorites() {
+        List<Module> result = new ArrayList<>();
+        for (String title : Storage.settings().favorites) {
+            for (Module module : modules) {
+                if (module.title().equals(title) && !module.group().equals(GENERAL) && result.size() < MAX_FAVORITES) {
+                    result.add(module);
+                }
+            }
+        }
+        return result;
     }
 
     private void iconBox(GuiGraphicsExtractor g, int x, int y, String icon, int color) {
@@ -296,7 +307,7 @@ public class DashboardScreen extends Screen {
     /** Einträge einer Seite: erst untereinander, dann in der nächsten Spalte. */
     private void grid(GuiGraphicsExtractor g, int mx, int my) {
         String wanted = search.toLowerCase(Locale.GERMANY);
-        String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? page : "Geld  >  " + page;
+        String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? "Einstellungen" : "Geld  >  " + page;
         Ui.panel(g, 8, 31, 624, 295, 10, 0x0AFFFFFF, LINE);
         button(g, mx, my, 14, 37, 70, "< Zurück", true, () -> open(null));
         g.text(font, title, 94, 41, WHITE, false);
@@ -305,22 +316,30 @@ public class DashboardScreen extends Screen {
             boolean show = !wanted.isEmpty()
                     ? module.title().toLowerCase(Locale.GERMANY).contains(wanted)
                     : module.group().equals(page);
+            if (module.group().equals(MONEY) && wanted.isEmpty()) show = false;
             if (!show || index >= ROWS * 3) continue;
-            tile(g, mx, my, module, 14 + index / ROWS * 205, 60 + index % ROWS * 33);
+            tile(g, mx, my, module, 14 + index / ROWS * 205, 60 + index % ROWS * 33, 201);
             index++;
         }
     }
 
-    private void tile(GuiGraphicsExtractor g, int mx, int my, Module module, int x, int y) {
+    private void tile(GuiGraphicsExtractor g, int mx, int my, Module module, int x, int y, int w) {
         List<String> favorites = Storage.settings().favorites;
         boolean on = module.toggle() == null || module.toggle().getAsBoolean();
-        float hover = fade("tile" + module.title(), over(mx, my, x, y, 201, 29));
-        Ui.panel(g, x, y, 201, 29, 8, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
+        float hover = fade("tile" + x + ":" + y, over(mx, my, x, y, w, 29));
+        Ui.panel(g, x, y, w, 29, 8, Ui.mix(PANEL, HOVER, hover), Ui.mix(LINE, LINE_HOVER, hover));
 
         int color = module.color();
         String value = module.text();
         int valueColor = GREY;
-        if (module.number() != null) {
+        boolean hearted = !module.group().equals(GENERAL);
+        if (module.title().equals(KEY)) {
+            value = MoneyLogClient.openKey.getTranslatedKeyMessage().getString();
+            valueColor = accent();
+        } else if (module.title().equals(RESET) && System.currentTimeMillis() < resetArmedUntil) {
+            value = "Nochmal klicken!";
+            valueColor = 0xFFFF6B6B;
+        } else if (module.number() != null) {
             value = format(module.number().get().getAsDouble()) + " " + module.number().unit();
             valueColor = accent();
         } else if (module.pick() != null) {
@@ -334,22 +353,24 @@ public class DashboardScreen extends Screen {
         }
         iconBox(g, x + 5, y + 5, module.icon(), on ? color : GREY);
         g.text(font, module.title(), x + 29, y + 5, on ? WHITE : GREY, false);
-        g.text(font, value, x + 29, y + 17, valueColor, false);
+        int room = w - 29 - (module.toggle() != null ? 44 : hearted ? 15 : 4);
+        g.text(font, font.plainSubstrByWidth(value, room), x + 29, y + 17, valueColor, false);
 
-        int heartX = x + 187;
         if (module.toggle() != null) {
             // Schalter, der Knopf gleitet
             float slide = fade("switch" + module.title(), on);
-            Ui.round(g, x + 159, y + 9, 22, 11, 6, Ui.mix(0x38FFFFFF, accent(), slide));
-            Ui.round(g, x + 160 + Math.round(11 * slide), y + 10, 9, 9, 5, 0xFFFFFFFF);
+            Ui.round(g, x + w - 42, y + 9, 22, 11, 6, Ui.mix(0x38FFFFFF, accent(), slide));
+            Ui.round(g, x + w - 41 + Math.round(11 * slide), y + 10, 9, 9, 5, 0xFFFFFFFF);
         }
-        boolean favorite = favorites.contains(module.title());
-        Ui.icon(g, favorite ? "heart" : "heartline", heartX, y + 10, 9, favorite ? 0xFFFF6688 : GREY);
-        // Herz zuerst eintragen, damit es vor der Kachel gewinnt
-        hits.add(new Hit(x + 184, y, 17, 29, () -> {
-            if (!favorites.remove(module.title())) favorites.add(module.title());
-        }));
-        hits.add(new Hit(x, y, 201, 29, () -> click(module)));
+        if (hearted) {
+            boolean favorite = favorites.contains(module.title());
+            Ui.icon(g, favorite ? "heart" : "heartline", x + w - 14, y + 10, 9, favorite ? 0xFFFF6688 : GREY);
+            // Herz zuerst eintragen, damit es vor der Kachel gewinnt
+            hits.add(new Hit(x + w - 17, y, 17, 29, () -> {
+                if (!favorites.remove(module.title()) && favorites().size() < MAX_FAVORITES) favorites.add(module.title());
+            }));
+        }
+        hits.add(new Hit(x, y, w, 29, () -> click(module)));
     }
 
     private void click(Module module) {
@@ -428,7 +449,7 @@ public class DashboardScreen extends Screen {
                 false, () -> waitingForKey = true);
         button(g, mx, my, 166, 334, 90, "Größe: " + (s.menuSize == Settings.MenuSize.GROSS ? "Groß" : nice(s.menuSize.name())),
                 false, () -> s.menuSize = sizes[(s.menuSize.ordinal() + 1) % sizes.length]);
-        g.text(font, "Herz = Favorit", 268, 338, GREY, false);
+        g.text(font, "Herz = Favorit (höchstens 6)", 268, 338, GREY, false);
     }
 
     private void keyPrompt(GuiGraphicsExtractor g) {

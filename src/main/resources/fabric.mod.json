@@ -3,6 +3,7 @@
   "id": "hugosmp_moneylog",
   "version": "${version}",
   "name": "BrokeFriends",
+  "icon": "assets/hugosmp_moneylog/icon.png",
   "description": "Summarizes HugoSMP money log transactions for a player.",
   "authors": [
     "Vini"

@@ -79,12 +79,26 @@ final class Ui {
 
     /** Symbol, size Menü-Einheiten groß. */
     static void icon(GuiGraphicsExtractor g, String name, int x, int y, int size, int color) {
-        int px = Math.max(12, Math.min(name.equals("logo") ? 144 : 72, Math.round(size * k / 6f) * 6));
+        int px = Math.max(12, Math.min(72, Math.round(size * k / 6f) * 6));
         g.pose().pushMatrix();
         g.pose().scale(1 / k, 1 / k);
         int left = Math.round((x + size / 2f) * k - px / 2f);
         int top = Math.round((y + size / 2f) * k - px / 2f);
         g.blit(RenderPipelines.GUI_TEXTURED, id("icon/" + name + "_" + px), left, top, 0, 0, px, px, px, px, px, px, color);
+        g.pose().popMatrix();
+    }
+
+    static final int LOGO_WIDTH = 91;
+    static final int LOGO_HEIGHT = 28;
+
+    /** Das bunte Logo, für jede Pixelgröße liegt ein passendes Bild bereit. */
+    static void logo(GuiGraphicsExtractor g, int x, int y) {
+        int half = Math.max(2, Math.min(12, Math.round(k * 2)));
+        int w = Math.round(LOGO_WIDTH * half / 2f);
+        int h = Math.round(LOGO_HEIGHT * half / 2f);
+        g.pose().pushMatrix();
+        g.pose().scale(1 / k, 1 / k);
+        g.blit(RenderPipelines.GUI_TEXTURED, id("logo/" + half), Math.round(x * k), Math.round(y * k), 0, 0, w, h, w, h, w, h, 0xFFFFFFFF);
         g.pose().popMatrix();
     }
 

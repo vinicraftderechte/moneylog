@@ -89,6 +89,19 @@ public class Settings {
     public int maxPages = 0;               // 0 = alle
     public double pageDelaySeconds = 1.5;
 
+    /** Alles wieder wie am Anfang. */
+    public void reset() {
+        Settings fresh = new Settings();
+        try {
+            for (java.lang.reflect.Field field : Settings.class.getFields()) {
+                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())) field.set(this, field.get(fresh));
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        fix();
+    }
+
     /** Repariert fehlende oder unsinnige Werte aus der Datei. */
     public Settings fix() {
         Settings d = new Settings();

@@ -202,18 +202,12 @@ def heart(p):
 def heartline(p):
     heart_shape(p); heart_shape(p, -0.14, 0)
 
-@icon
-def logo(p):
-    p.circle(9, 9, 8, fill=True); p.circle(15, 15, 9.5, fill=True, value=0); p.circle(15, 15, 8, fill=True)
-    p.circle(15, 15, 4.6, w=1.8, value=0)
-
-
 os.makedirs(ROOT + "/icon", exist_ok=True)
 os.makedirs(ROOT + "/circle", exist_ok=True)
 for name, fn in ICONS.items():
     pen = Pen()
     fn(pen)
-    for px in range(12, 145 if name == "logo" else 73, 6):
+    for px in range(12, 73, 6):
         white(pen.mask.resize((px, px), Image.LANCZOS)).save(f"{ROOT}/icon/{name}_{px}.png", optimize=True)
 for r in range(1, 73):
     big = Image.new("L", (2 * r * 8, 2 * r * 8), 0)

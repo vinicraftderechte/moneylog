@@ -110,15 +110,24 @@ public final class Celebration {
         int screen = g.guiWidth();
         float textWidth = font.width(text);
         scale = Math.min(scale, (screen - 10) / Math.max(1f, textWidth));
-        float in = Math.min(1f, age / 500f) - 1;
-        float eased = 1 + 2.70158f * in * in * in + 1.70158f * in * in; // schießt kurz drüber hinaus
-        float x = (screen - textWidth * scale) / 2 + side * screen * (1 - eased);
-        if (left < 350) x -= side * screen * (1 - left / 350f);
+        float x = (screen - textWidth * scale) / 2 + side * screen * offset(age, left);
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(scale, scale);
         g.text(font, text, 0, 0, color);
         g.pose().popMatrix();
+    }
+
+    /**
+     * Gemeinsames Reinfliegen für Payments und Money Log: 0 heißt am Platz, 1 eine Bildschirmbreite daneben.
+     * Am Anfang schießt es kurz drüber hinaus, am Ende fliegt es wieder raus.
+     */
+    static float offset(long age, long left) {
+        float in = Math.min(1f, Math.max(0, age) / 500f) - 1;
+        float eased = 1 + 2.70158f * in * in * in + 1.70158f * in * in;
+        float result = 1 - eased;
+        if (left < 350) result -= 1 - left / 350f;
+        return result;
     }
 
     static int rainbow(long age) {

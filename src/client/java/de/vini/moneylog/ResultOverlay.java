@@ -15,8 +15,7 @@ import java.util.List;
 
 /** Zeichnet das Overlay und die Geld-Animationen. */
 public final class ResultOverlay {
-    private static final long FLY_MS = 450;       // Flugzeit einer Zeile
-    private static final long FLY_DELAY_MS = 250; // Abstand zwischen den Zeilen
+    private static final long FLY_DELAY_MS = 150; // Abstand zwischen den Zeilen
     private static final long DONE = Long.MAX_VALUE;
 
     private static ResultData result;
@@ -53,7 +52,7 @@ public final class ResultOverlay {
         Font font = Minecraft.getInstance().font;
         Celebration.render(graphics);
         if (progressText != null && s.progress) {
-            card(graphics, font, s, "Lade ...", progressText, s.accent.argb, List.of(), DONE, -1);
+            card(graphics, font, s, "Lade ...", progressText, s.accent.argb, List.of(), DONE, DONE, -1);
             return;
         }
         if (result == null) return;
@@ -67,7 +66,7 @@ public final class ResultOverlay {
         int titleColor = s.animations && tier >= 7 ? Celebration.rainbow(age) : 0xFFFFC14A;
         String name = s.showName ? result.player() : "Money Log";
         card(graphics, font, s, Celebration.phrase(s.animations ? tier : 0), name, titleColor,
-                rows(s), s.flyIn ? age : DONE, 1 - age / (float) total);
+                rows(s), s.flyIn ? age : DONE, total - age, 1 - age / (float) total);
     }
 
     private static List<Row> rows(Settings s) {
@@ -85,7 +84,7 @@ public final class ResultOverlay {
 
     /** rest ist die übrige Anzeigezeit von 1 bis 0, kleiner als 0 heißt ohne Zeitbalken. */
     private static void card(GuiGraphicsExtractor g, Font font, Settings s, String title, String sub, int titleColor,
-                             List<Row> rows, long age, float rest) {
+                             List<Row> rows, long age, long left, float rest) {
         int width = Math.max(170, 44 + Math.max(font.width(title), font.width(sub)));
         for (Row row : rows) width = Math.max(width, 56 + font.width(row.label()) + font.width(row.value()));
         int height = 36 + rows.size() * 20 + (rows.isEmpty() ? 0 : 6);
@@ -96,7 +95,6 @@ public final class ResultOverlay {
         int screenWidth = g.guiWidth();
         int screenHeight = g.guiHeight();
         boolean center = s.position == Settings.Position.MITTE;
-        boolean fromLeft = s.position == Settings.Position.OBEN_LINKS || s.position == Settings.Position.MITTE_LINKS;
         float x = switch (s.position) {
             case OBEN_LINKS, MITTE_LINKS -> 6;
             case OBEN_MITTE, MITTE -> (screenWidth - width * scale) / 2;
@@ -106,12 +104,9 @@ public final class ResultOverlay {
             case MITTE_LINKS, MITTE_RECHTS, MITTE -> (screenHeight - height * scale) / 2;
             default -> 6;
         };
-        // Die ganze Karte gleitet herein und bremst am Ende ab
-        float enter = age == DONE ? 1 : Math.min(1f, age / (float) FLY_MS);
-        float missing = (1 - enter) * (1 - enter) * (1 - enter);
-        if (center || s.position == Settings.Position.OBEN_MITTE) y += missing * (center ? 50 : -(height * scale + y));
-        else x += missing * (fromLeft ? -(width * scale + 8) : width * scale + 8);
-
+        // Wie bei den Payments: Kopf fliegt von links rein, die Zeilen von rechts
+        boolean flying = age != DONE;
+        if (flying) x -= screenWidth * Celebration.offset(age, left);
         Ui.k = k;
         g.pose().pushMatrix();
         g.pose().translate(Math.round(x * gui) / gui, Math.round(y * gui) / gui);
@@ -125,15 +120,18 @@ public final class ResultOverlay {
         int rowY = 35;
         int index = 0;
         for (Row row : rows) {
-            // Zeilen kommen nacheinander
-            long t = age == DONE ? FLY_MS : age - 150 - index * FLY_DELAY_MS;
-            if (t > 0) {
-                float progress = Math.min(1f, t / (float) FLY_MS);
-                int shift = Math.round(14 * (1 - progress) * (1 - progress));
-                Ui.panel(g, 6, rowY + shift, width - 12, 18, 6, 0x14FFFFFF, 0x1CFFFFFF);
-                Ui.icon(g, row.icon(), 12, rowY + shift + 4, 10, row.color());
-                g.text(font, row.label(), 27, rowY + shift + 5, 0xFFB8B0B6, false);
-                g.text(font, row.value(), width - 12 - font.width(row.value()), rowY + shift + 5, row.color(), false);
+            long t = age - 300 - index * FLY_DELAY_MS;
+            if (!flying || t > 0) {
+                // Verschiebung gegenüber der Karte, die selbst nach links versetzt sein kann
+                int shift = 0;
+                if (flying) {
+                    float back = screenWidth * Celebration.offset(age, left);
+                    shift = Math.round((back + screenWidth * Celebration.offset(t, left)) / scale);
+                }
+                Ui.panel(g, 6 + shift, rowY, width - 12, 18, 6, 0x14FFFFFF, 0x1CFFFFFF);
+                Ui.icon(g, row.icon(), 12 + shift, rowY + 4, 10, row.color());
+                g.text(font, row.label(), 27 + shift, rowY + 5, 0xFFB8B0B6, false);
+                g.text(font, row.value(), shift + width - 12 - font.width(row.value()), rowY + 5, row.color(), false);
             }
             rowY += 20;
             index++;
