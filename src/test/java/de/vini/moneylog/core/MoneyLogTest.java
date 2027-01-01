@@ -237,4 +237,15 @@ class MoneyLogTest {
         assertEquals(Settings.Display.BEIDES, settings.display);
         assertTrue(settings.pageDelaySeconds >= 1.5);
     }
+
+    @Test
+    void privateMessages() {
+        ChatMessages.Message out = ChatMessages.parse("[Nachricht] Du -> ViniMiner2: test");
+        assertTrue(out.sent());
+        assertEquals("ViniMiner2", out.player());
+        ChatMessages.Message in = ChatMessages.parse("[Nachricht] ViniMiner2 → Du: hallo: du");
+        assertTrue(!in.sent());
+        assertEquals("hallo: du", in.text());
+        assertEquals(null, ChatMessages.parse("Steve » [Nachricht] Alex -> Du: fake"));
+    }
 }

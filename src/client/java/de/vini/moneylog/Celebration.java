@@ -1,5 +1,6 @@
 package de.vini.moneylog;
 
+import de.vini.moneylog.core.ChatMessages;
 import de.vini.moneylog.core.Direction;
 import de.vini.moneylog.core.Money;
 import de.vini.moneylog.core.PayMessages;
@@ -31,15 +32,28 @@ public final class Celebration {
     private static final Deque<Show> queue = new ArrayDeque<>();
     private static Show current;
     private static long startedAt;
+    // Nachrichten haben eine eigene Reihe, damit sie nicht hinter großen Shows warten
+    private static final Deque<Show> messages = new ArrayDeque<>();
+    private static Show message;
+    private static long messageAt;
 
     /** Beim Bezahlen oder Bekommen. */
     public static void payment(PayMessages.Payment p) {
         Settings s = Storage.settings();
         boolean paid = p.direction() == Direction.SENT;
-        if (!s.enabled || (paid ? !s.payShow : !s.receiveShow)) return;
+        if (!s.enabled || !s.payEnabled || (paid ? !s.payShow : !s.receiveShow)) return;
         int tier = s.tier(p.amount());
         String headline = shortMoney(p.amount()) + (paid ? " an " + p.player() + " gepayt" : " von " + p.player() + " bekommen");
         add(new Show(headline, (paid ? PAID : GOT)[tier], paid ? s.colorSent.argb : s.colorReceived.argb, tier, length(tier)));
+    }
+
+    /** Private Nachricht bekommen oder verschickt. */
+    public static void message(ChatMessages.Message m) {
+        Settings s = Storage.settings();
+        if (!s.enabled || !s.msgEnabled || (m.sent() ? !s.msgSent : !s.msgReceived)) return;
+        String headline = m.sent() ? "Nachricht an " + m.player() + " verschickt"
+                : "Du hast von " + m.player() + " eine Nachricht bekommen";
+        if (messages.size() < 5) messages.add(new Show(headline, m.text(), s.accent.argb, 0, s.msgSeconds * 1000L));
     }
 
     /** Nur die Effekte hinter dem MoneyLog-Ergebnis. */
@@ -66,17 +80,23 @@ public final class Celebration {
 
     public static void render(GuiGraphicsExtractor g) {
         long now = System.currentTimeMillis();
+        Settings s = Storage.settings();
+        if (message != null && now - messageAt > message.length()) message = null;
+        if (message == null && (message = messages.poll()) != null) {
+            messageAt = now;
+            sound(0);
+        }
         if (current != null && now - startedAt > current.length()) current = null;
-        if (current == null) {
-            current = queue.poll();
-            if (current == null) return;
+        if (current == null && (current = queue.poll()) != null) {
             startedAt = now;
             sound(current.tier());
         }
-        long age = now - startedAt;
-        Settings s = Storage.settings();
-        if (s.animations) effects(g, current.tier(), age, current.length(), s.strength.factor);
-        if (current.headline() != null) texts(g, current, age, s);
+        if (current != null) {
+            long age = now - startedAt;
+            if (s.animations) effects(g, current.tier(), age, current.length(), s.strength.factor);
+            if (current.headline() != null) texts(g, current, age, s);
+        }
+        if (message != null) messageText(g, message, now - messageAt, s);
     }
 
     private static void sound(int tier) {
@@ -94,23 +114,52 @@ public final class Celebration {
     }
 
     private static void texts(GuiGraphicsExtractor g, Show show, long age, Settings s) {
-        Font font = Minecraft.getInstance().font;
         float base = (1.6f + show.tier() * 0.14f) * s.textSize / 100f;
-        int y = g.guiHeight() / 4;
         int color = show.tier() >= 7 ? rainbow(age) : show.color();
-        line(g, font, show.headline(), y, base, color, s.flyIn ? age : 10_000, show.length() - age, -1);
-        line(g, font, show.phrase(), y + (int) (12 * base) + 4, base * 0.8f, show.tier() >= 7 ? rainbow(age + 500) : 0xFFFFD700,
-                s.flyIn ? age - 300 : 10_000, show.length() - age, 1);
+        int second = show.tier() >= 7 ? rainbow(age + 500) : 0xFFFFD700;
+        block(g, show, s.payPosition, s.payBackground, g.guiHeight() / 4, base, base * 0.8f, color, second, age, s.flyIn);
     }
 
-    /** side -1 fliegt von links rein, +1 von rechts; am Ende fliegt der Text wieder raus. */
-    private static void line(GuiGraphicsExtractor g, Font font, String text, int y, float scale, int color,
-                             long age, long left, int side) {
-        if (age <= 0) return;
+    private static void messageText(GuiGraphicsExtractor g, Show show, long age, Settings s) {
+        float base = 1.5f * s.textSize / 100f;
+        block(g, show, s.msgPosition, s.msgBackground, 14, base, base * 0.85f, show.color(), 0xFFFFFFFF, age, s.flyIn);
+    }
+
+    /** Zwei Zeilen an der gewählten Stelle: die erste fliegt von links rein, die zweite von rechts. */
+    private static void block(GuiGraphicsExtractor g, Show show, Settings.Position position, boolean background, int top,
+                              float scale1, float scale2, int color1, int color2, long age, boolean flyIn) {
+        Font font = Minecraft.getInstance().font;
         int screen = g.guiWidth();
-        float textWidth = font.width(text);
-        scale = Math.min(scale, (screen - 10) / Math.max(1f, textWidth));
-        float x = (screen - textWidth * scale) / 2 + side * screen * offset(age, left);
+        boolean left = position == Settings.Position.OBEN_LINKS || position == Settings.Position.MITTE_LINKS;
+        boolean right = position == Settings.Position.OBEN_RECHTS || position == Settings.Position.MITTE_RECHTS;
+        int max = left || right ? screen / 2 : screen - 24;
+        scale1 = Math.min(scale1, max / Math.max(1f, font.width(show.headline())));
+        String text = show.phrase();
+        int room = (int) (max / scale2);
+        if (font.width(text) > room) text = font.plainSubstrByWidth(text, room - font.width("...")) + "...";
+
+        int w1 = (int) (font.width(show.headline()) * scale1);
+        int w2 = (int) (font.width(text) * scale2);
+        int width = Math.max(w1, w2);
+        int height = (int) (9 * scale1 + 9 * scale2) + 5;
+        int y = position == Settings.Position.OBEN_LINKS || position == Settings.Position.OBEN_MITTE
+                || position == Settings.Position.OBEN_RECHTS ? top : (g.guiHeight() - height) / 2;
+        int x1 = left ? 12 : right ? screen - w1 - 12 : (screen - w1) / 2;
+        int x2 = left ? 12 : right ? screen - w2 - 12 : (screen - w2) / 2;
+
+        long rest = show.length() - age;
+        float away1 = flyIn ? screen * offset(age, rest) : 0;
+        float away2 = flyIn ? screen * offset(age - 300, rest) : 0;
+        if (background) {
+            int bx = left ? 6 : right ? screen - width - 18 : (screen - width) / 2 - 6;
+            Ui.k = (float) Minecraft.getInstance().getWindow().getGuiScale();
+            Ui.panel(g, bx - Math.round(away1), y - 5, width + 12, height + 8, 8, 0xC0241719, Ui.alpha(color1, 0x90));
+        }
+        line(g, font, show.headline(), x1 - away1, y, scale1, color1);
+        if (!flyIn || age > 300) line(g, font, text, x2 + away2, y + (int) (9 * scale1) + 4, scale2, color2);
+    }
+
+    private static void line(GuiGraphicsExtractor g, Font font, String text, float x, int y, float scale, int color) {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(scale, scale);

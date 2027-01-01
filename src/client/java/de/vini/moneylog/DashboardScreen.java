@@ -31,8 +31,10 @@ public class DashboardScreen extends Screen {
     private static final int LINE = 0x22FFFFFF;
     private static final int LINE_HOVER = 0x66FFFFFF;
     private static final int ROWS = 8;
-    private static final String LOG = "Money Log";
-    private static final String PAY = "Payments";
+    static final String LOG = "Money Log";
+    static final String PAY = "Payments";
+    static final String MSG = "Messages";
+    private static final String CHAT = "Chat";
     private static final String GENERAL = "Allgemein";
     private static final String MONEY = "Geld";
     private static final String KEY = "Öffnungstaste";
@@ -64,7 +66,9 @@ public class DashboardScreen extends Screen {
     /** Offenes Auswahlfenster. */
     private Module editing;
     private String typed = "";
-    private boolean waitingForKey;
+    /** Taste, die gerade neu belegt wird. */
+    private KeyMapping waitingKey;
+    private int activeScroll;
     private long ignoreTypingUntil;
     private long resetArmedUntil;
     private float scale = 1;
@@ -76,8 +80,13 @@ public class DashboardScreen extends Screen {
     private float step;
 
     public DashboardScreen(Screen parent) {
+        this(parent, null);
+    }
+
+    DashboardScreen(Screen parent, String page) {
         super(Component.literal(Brand.NAME));
         this.parent = parent;
+        this.page = page;
         build();
     }
 
@@ -92,6 +101,15 @@ public class DashboardScreen extends Screen {
 
         action(MONEY, LOG, "Verlauf", "list", gold, () -> open(LOG));
         action(MONEY, PAY, "Effekte", "coin", green, () -> open(PAY));
+        action(CHAT, MSG, "Nachrichten", "chat", blue, () -> open(MSG));
+        toggle(MSG, "Empfangen", "Wenn dir jemand schreibt", "down", green, () -> s.msgReceived, v -> s.msgReceived = v);
+        toggle(MSG, "Gesendet", "Wenn du schreibst", "up", red, () -> s.msgSent, v -> s.msgSent = v);
+        toggle(MSG, "Nachricht-Hintergrund", "Kasten dahinter", "back", violet, () -> s.msgBackground, v -> s.msgBackground = v);
+        pick(MSG, "Nachricht-Position", "pin", red, Settings.Position.values(), () -> s.msgPosition, v -> s.msgPosition = v, v -> nice(v.name()));
+        number(MSG, "Nachricht-Dauer", "clock", gold, new double[]{3, 5, 8, 12}, 2, 30, "Sekunden", () -> s.msgSeconds, v -> s.msgSeconds = (int) v);
+        toggle(PAY, "Pay-Hintergrund", "Kasten dahinter", "back", violet, () -> s.payBackground, v -> s.payBackground = v);
+        pick(PAY, "Pay-Position", "pin", red, Settings.Position.values(), () -> s.payPosition, v -> s.payPosition = v, v -> nice(v.name()));
+        toggle(LOG, "Hintergrund", "Kasten dahinter", "back", violet, () -> s.logBackground, v -> s.logBackground = v);
         action(LOG, "Letztes Ergebnis", "Nochmal zeigen", "replay", blue, () -> {
             onClose();
             MoneyLogClient.run("last");
@@ -105,7 +123,7 @@ public class DashboardScreen extends Screen {
         pick(LOG, "Position", "pin", red, Settings.Position.values(), () -> s.position, v -> s.position = v, v -> nice(v.name()));
         number(LOG, "Dauer", "clock", gold, new double[]{5, 10, 30, 60}, 3, 60, "Sekunden", () -> s.durationSeconds, v -> s.durationSeconds = (int) v);
         number(LOG, "Größe", "size", blue, new double[]{75, 100, 125, 150}, 50, 200, "%", () -> s.scale, v -> s.scale = (int) v);
-        number(LOG, "Hintergrund", "back", violet, new double[]{0, 30, 70, 100}, 0, 100, "%", () -> s.opacity, v -> s.opacity = (int) v);
+        number(LOG, "Deckkraft", "back", violet, new double[]{0, 30, 70, 100}, 0, 100, "%", () -> s.opacity, v -> s.opacity = (int) v);
         toggle(LOG, "Fortschritt", "Seitenzahl beim Laden", "bar", green, () -> s.progress, v -> s.progress = v);
         pick(LOG, "Ergebnis in", "chat", blue, Settings.Display.values(), () -> s.display, v -> s.display = v, v -> nice(v.name()));
         toggle(LOG, "Kurze Zahlen", "1,5 Mio statt 1.500.000", "hash", gold, () -> s.shortNumbers, v -> s.shortNumbers = v);
@@ -138,7 +156,7 @@ public class DashboardScreen extends Screen {
                 new Pick(java.util.Arrays.stream(accents).map(a -> nice(a.name())).toList(),
                         java.util.Arrays.stream(accents).map(a -> a.argb).toList(),
                         () -> s.accent.ordinal(), i -> s.accent = accents[i]), null));
-        action(GENERAL, KEY, "", "power", gold, () -> waitingForKey = true);
+        action(GENERAL, KEY, "", "power", gold, () -> waitingKey = MoneyLogClient.openKey);
         pick(GENERAL, "Menügröße", "size", blue, Settings.MenuSize.values(), () -> s.menuSize, v -> s.menuSize = v,
                 v -> v == Settings.MenuSize.GROSS ? "Groß" : nice(v.name()));
         action(GENERAL, "Favoriten leeren", "Alle Herzen entfernen", "heart", pink, () -> s.favorites.clear());
@@ -216,7 +234,7 @@ public class DashboardScreen extends Screen {
 
         Ui.panel(g, 0, 0, W, H, 14, 0xDC241719, 0x38FFFFFF);
         // Unter einem offenen Fenster darf nichts aufleuchten
-        boolean blocked = editing != null || waitingForKey;
+        boolean blocked = editing != null || waitingKey != null;
         int hx = blocked ? -1 : mx;
         int hy = blocked ? -1 : my;
         header(g, hx, hy);
@@ -224,7 +242,7 @@ public class DashboardScreen extends Screen {
         else grid(g, hx, hy);
         footer(g, hx, hy);
         if (editing != null) popup(g, mx, my);
-        if (waitingForKey) keyPrompt(g);
+        if (waitingKey != null) keyPrompt(g);
         g.pose().popMatrix();
     }
 
@@ -274,16 +292,63 @@ public class DashboardScreen extends Screen {
             g.centeredText(font, "Klick auf das Herz an einer Kachel, dann erscheint sie hier.", W / 2, 70, GREY);
         }
 
+        String[] heads = {MONEY, CHAT, "Kommt noch", "Kommt noch", "Aktiv"};
+        String[] icons = {"coin", "chat", "soon", "soon", "power"};
+        int[] colors = {0xFFFFC14A, 0xFF62B6FF, GREY, GREY, 0xFF55E08A};
         for (int c = 0; c < 5; c++) {
             int cx = 8 + c * 126;
             Ui.panel(g, cx, 118, 120, 208, 10, 0x0AFFFFFF, LINE);
-            Ui.icon(g, c == 0 ? "coin" : "soon", cx + 8, 124, 10, c == 0 ? 0xFFFFC14A : GREY);
-            g.text(font, c == 0 ? MONEY : "Kommt noch", cx + 22, 125, c == 0 ? WHITE : GREY, false);
+            Ui.icon(g, icons[c], cx + 8, 124, 10, colors[c]);
+            g.text(font, heads[c], cx + 22, 125, colors[c] == GREY ? GREY : WHITE, false);
         }
-        int row = 0;
+        int money = 0;
+        int chat = 0;
+        List<Module> active = new ArrayList<>();
         for (Module module : modules) {
-            if (module.group().equals(MONEY)) tile(g, mx, my, module, 12, 138 + row++ * 32, 112);
+            if (module.group().equals(MONEY)) tile(g, mx, my, module, 12, 138 + money++ * 32, 112);
+            if (module.group().equals(CHAT)) tile(g, mx, my, module, 138, 138 + chat++ * 32, 112);
+            if (isModule(module) && enabled(module.title())) active.add(module);
         }
+        int visible = 5;
+        activeScroll = Math.max(0, Math.min(activeScroll, active.size() - visible));
+        for (int i = activeScroll; i < Math.min(active.size(), activeScroll + visible); i++) {
+            Module module = active.get(i);
+            card(g, mx, my, 516, 138 + (i - activeScroll) * 32, 112, module.title(), "Läuft", module.icon(), module.color(),
+                    () -> open(module.title()));
+        }
+        if (active.isEmpty()) g.text(font, "Alles aus", 522, 145, GREY, false);
+        if (active.size() > visible) g.text(font, "scrollen ▼", 522, 313, GREY, false);
+    }
+
+    private static boolean isModule(Module module) {
+        return module.group().equals(MONEY) || module.group().equals(CHAT);
+    }
+
+    private static boolean enabled(String module) {
+        Settings s = Storage.settings();
+        return module.equals(LOG) ? s.logEnabled : module.equals(PAY) ? s.payEnabled : s.msgEnabled;
+    }
+
+    private static void flipEnabled(String module) {
+        Settings s = Storage.settings();
+        if (module.equals(LOG)) s.logEnabled = !s.logEnabled;
+        else if (module.equals(PAY)) s.payEnabled = !s.payEnabled;
+        else s.msgEnabled = !s.msgEnabled;
+    }
+
+    /** Kopf einer Modul-Seite: eigene Taste und An/Aus. */
+    private void moduleHeader(GuiGraphicsExtractor g, int mx, int my) {
+        KeyMapping key = MoneyLogClient.moduleKeys.get(page);
+        String label = key.isUnbound() ? "Taste" : "Taste: " + key.getTranslatedKeyMessage().getString();
+        int w = font.width(label) + 16;
+        button(g, mx, my, 566 - w, 37, w, label, false, () -> waitingKey = key);
+        boolean on = enabled(page);
+        g.text(font, on ? "An" : "Aus", 576, 41, on ? 0xFF55E08A : 0xFFFF6B6B, false);
+        float slide = fade("module" + page, on);
+        Ui.round(g, 598, 38, 28, 14, 7, Ui.mix(0x38FFFFFF, 0xFF3ECF6A, slide));
+        Ui.round(g, 600 + Math.round(14 * slide), 40, 10, 10, 5, 0xFFFFFFFF);
+        String module = page;
+        hits.add(new Hit(572, 36, 56, 18, () -> flipEnabled(module)));
     }
 
     /** Gespeicherte Kacheln in der Reihenfolge, in der sie angeklickt wurden. */
@@ -307,16 +372,18 @@ public class DashboardScreen extends Screen {
     /** Einträge einer Seite: erst untereinander, dann in der nächsten Spalte. */
     private void grid(GuiGraphicsExtractor g, int mx, int my) {
         String wanted = search.toLowerCase(Locale.GERMANY);
-        String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? "Einstellungen" : "Geld  >  " + page;
+        String title = !wanted.isEmpty() ? "Suche" : page.equals(GENERAL) ? "Einstellungen"
+                : (page.equals(MSG) ? CHAT : MONEY) + "  >  " + page;
         Ui.panel(g, 8, 31, 624, 295, 10, 0x0AFFFFFF, LINE);
         button(g, mx, my, 14, 37, 70, "< Zurück", true, () -> open(null));
         g.text(font, title, 94, 41, WHITE, false);
+        if (wanted.isEmpty() && !page.equals(GENERAL)) moduleHeader(g, mx, my);
         int index = 0;
         for (Module module : modules) {
             boolean show = !wanted.isEmpty()
                     ? module.title().toLowerCase(Locale.GERMANY).contains(wanted)
                     : module.group().equals(page);
-            if (module.group().equals(MONEY) && wanted.isEmpty()) show = false;
+            if (isModule(module) && wanted.isEmpty()) show = false;
             if (!show || index >= ROWS * 3) continue;
             tile(g, mx, my, module, 14 + index / ROWS * 205, 60 + index % ROWS * 33, 201);
             index++;
@@ -333,7 +400,11 @@ public class DashboardScreen extends Screen {
         String value = module.text();
         int valueColor = GREY;
         boolean hearted = !module.group().equals(GENERAL);
-        if (module.title().equals(KEY)) {
+        if (isModule(module)) {
+            boolean active = enabled(module.title());
+            value = active ? "An" : "Aus";
+            valueColor = active ? 0xFF55E08A : 0xFFFF6B6B;
+        } else if (module.title().equals(KEY)) {
             value = MoneyLogClient.openKey.getTranslatedKeyMessage().getString();
             valueColor = accent();
         } else if (module.title().equals(RESET) && System.currentTimeMillis() < resetArmedUntil) {
@@ -446,7 +517,7 @@ public class DashboardScreen extends Screen {
         Settings s = Storage.settings();
         Settings.MenuSize[] sizes = Settings.MenuSize.values();
         button(g, mx, my, 10, 334, 150, "Öffnungstaste: " + MoneyLogClient.openKey.getTranslatedKeyMessage().getString(),
-                false, () -> waitingForKey = true);
+                false, () -> waitingKey = MoneyLogClient.openKey);
         button(g, mx, my, 166, 334, 90, "Größe: " + (s.menuSize == Settings.MenuSize.GROSS ? "Groß" : nice(s.menuSize.name())),
                 false, () -> s.menuSize = sizes[(s.menuSize.ordinal() + 1) % sizes.length]);
         g.text(font, "Herz = Favorit (höchstens 6)", 268, 338, GREY, false);
@@ -457,7 +528,7 @@ public class DashboardScreen extends Screen {
         g.fill(0, 0, W, H, 0x90000000);
         Ui.panel(g, 170, 150, 300, 56, 12, 0xFF2C1F24, 0x50FFFFFF);
         g.centeredText(font, "Drücke eine beliebige Taste zum Öffnen", W / 2, 164, WHITE);
-        g.centeredText(font, "Esc = abbrechen", W / 2, 186, GREY);
+        g.centeredText(font, "Esc = abbrechen  ·  Rücktaste = keine Taste", W / 2, 186, GREY);
     }
 
     private void button(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, String label, boolean filled, Runnable action) {
@@ -482,8 +553,8 @@ public class DashboardScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         int mx = (int) Math.floor((event.x() - left) / scale);
         int my = (int) Math.floor((event.y() - top) / scale);
-        if (waitingForKey) {
-            waitingForKey = false;
+        if (waitingKey != null) {
+            waitingKey = null;
             return true;
         }
         for (Hit hit : List.copyOf(hits)) {
@@ -498,14 +569,14 @@ public class DashboardScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (waitingForKey) {
-            waitingForKey = false;
+        if (waitingKey != null) {
             if (event.key() != InputConstants.KEY_ESCAPE) {
-                MoneyLogClient.openKey.setKey(InputConstants.getKey(event));
+                waitingKey.setKey(event.key() == InputConstants.KEY_BACKSPACE ? InputConstants.UNKNOWN : InputConstants.getKey(event));
                 KeyMapping.resetMapping();
                 minecraft.options.save();
                 ignoreTypingUntil = System.currentTimeMillis() + 150;
             }
+            waitingKey = null;
             return true;
         }
         if (editing != null) {
@@ -534,8 +605,14 @@ public class DashboardScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        activeScroll -= (int) Math.signum(scrollY);
+        return true;
+    }
+
+    @Override
     public boolean charTyped(CharacterEvent event) {
-        if (waitingForKey || System.currentTimeMillis() <= ignoreTypingUntil) return true;
+        if (waitingKey != null || System.currentTimeMillis() <= ignoreTypingUntil) return true;
         String c = event.codepointAsString();
         if (editing != null) {
             if (editing.number() != null && typed.length() < 6 && c.matches("[0-9.,]")) typed += c;

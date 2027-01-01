@@ -71,6 +71,17 @@ public class Settings {
     public boolean payShow = true;         // Show beim Bezahlen
     public boolean receiveShow = true;     // Show beim Bekommen
     public Accent accent = Accent.MINT;
+    public boolean logEnabled = true;      // Module einzeln an und aus
+    public boolean payEnabled = true;
+    public boolean msgEnabled = true;
+    public boolean logBackground = true;
+    public boolean payBackground = false;
+    public boolean msgBackground = true;
+    public Position payPosition = Position.OBEN_MITTE;
+    public Position msgPosition = Position.OBEN_MITTE;
+    public boolean msgReceived = true;
+    public boolean msgSent = true;
+    public int msgSeconds = 5;
     public Strength strength = Strength.KRASS;
     public int textSize = 100;             // Prozent
     public java.util.List<String> favorites = new java.util.ArrayList<>();
@@ -123,6 +134,9 @@ public class Settings {
         if (colorNet == null) colorNet = d.colorNet;
         tiers = d.tiers; // feste Stufen, nicht mehr einstellbar
         if (accent == null) accent = d.accent;
+        if (payPosition == null) payPosition = d.payPosition;
+        if (msgPosition == null) msgPosition = d.msgPosition;
+        msgSeconds = clamp(msgSeconds, 2, 30);
         durationSeconds = clamp(durationSeconds, 3, 60);
         volume = clamp(volume, 0, 100);
         scale = clamp(scale, 50, 200);

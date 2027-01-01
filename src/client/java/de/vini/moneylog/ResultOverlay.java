@@ -112,11 +112,11 @@ public final class ResultOverlay {
         g.pose().translate(Math.round(x * gui) / gui, Math.round(y * gui) / gui);
         g.pose().scale(scale, scale);
         int alpha = s.opacity * 255 / 100;
-        Ui.panel(g, 0, 0, width, height, 10, Ui.alpha(0x241719, alpha), 0x50FFFFFF);
+        if (s.logBackground) Ui.panel(g, 0, 0, width, height, 10, Ui.alpha(0x241719, alpha), 0x50FFFFFF);
         Ui.panel(g, 8, 8, 22, 22, 7, Ui.alpha(titleColor, 0x26), Ui.alpha(titleColor, 0x70));
         Ui.icon(g, "coin", 13, 13, 12, titleColor);
-        g.text(font, title, 37, 10, titleColor, false);
-        g.text(font, sub, 37, 21, 0xFFF4F0F2, false);
+        g.text(font, title, 37, 10, titleColor, !s.logBackground);
+        g.text(font, sub, 37, 21, 0xFFF4F0F2, !s.logBackground);
         int rowY = 35;
         int index = 0;
         for (Row row : rows) {
@@ -128,10 +128,10 @@ public final class ResultOverlay {
                     float back = screenWidth * Celebration.offset(age, left);
                     shift = Math.round((back + screenWidth * Celebration.offset(t, left)) / scale);
                 }
-                Ui.panel(g, 6 + shift, rowY, width - 12, 18, 6, 0x14FFFFFF, 0x1CFFFFFF);
+                if (s.logBackground) Ui.panel(g, 6 + shift, rowY, width - 12, 18, 6, 0x14FFFFFF, 0x1CFFFFFF);
                 Ui.icon(g, row.icon(), 12 + shift, rowY + 4, 10, row.color());
-                g.text(font, row.label(), 27 + shift, rowY + 5, 0xFFB8B0B6, false);
-                g.text(font, row.value(), shift + width - 12 - font.width(row.value()), rowY + 5, row.color(), false);
+                g.text(font, row.label(), 27 + shift, rowY + 5, 0xFFB8B0B6, !s.logBackground);
+                g.text(font, row.value(), shift + width - 12 - font.width(row.value()), rowY + 5, row.color(), !s.logBackground);
             }
             rowY += 20;
             index++;

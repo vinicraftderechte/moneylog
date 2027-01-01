@@ -9,6 +9,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.resources.Identifier;
 import de.vini.moneylog.core.ChatLines;
+import de.vini.moneylog.core.ChatMessages;
 import de.vini.moneylog.core.Direction;
 import de.vini.moneylog.core.MoneyCalculator;
 import de.vini.moneylog.core.PayMessages;
@@ -35,6 +36,9 @@ import java.util.List;
 
 public class MoneyLogClient implements ClientModInitializer {
     static KeyMapping openKey;
+    /** Eigene Taste je Modul, Name ist der Seitenname im Menü. */
+    static final java.util.Map<String, KeyMapping> moduleKeys = new java.util.LinkedHashMap<>();
+    private String openPage;
     private static MoneyLogClient instance;
     private final PageManager pages = new PageManager();
     private final List<String> debug = new ArrayList<>();
@@ -53,7 +57,17 @@ public class MoneyLogClient implements ClientModInitializer {
                 InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
         openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.open",
                 InputConstants.Type.KEYSYM, InputConstants.KEY_K, category));
+        for (String[] module : new String[][]{{DashboardScreen.LOG, "log"}, {DashboardScreen.PAY, "pay"}, {DashboardScreen.MSG, "msg"}}) {
+            moduleKeys.put(module[0], KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hugosmp_moneylog.module_" + module[1],
+                    InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category)));
+        }
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            moduleKeys.forEach((page, key) -> {
+                while (key.consumeClick()) {
+                    openSettings = true;
+                    openPage = page;
+                }
+            });
             while (openKey.consumeClick()) openSettings = true;
             while (stopKey.consumeClick()) command("stop");
             while (lastKey.consumeClick()) showLast();
@@ -79,7 +93,7 @@ public class MoneyLogClient implements ClientModInitializer {
                         return 1;
                     })
                     .then(ClientCommands.argument("betrag", StringArgumentType.greedyString())
-                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("pay ", "get "), builder))
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("pay ", "get ", "msg", "msg send"), builder))
                         .executes(ctx -> {
                             test(StringArgumentType.getString(ctx, "betrag"));
                             return 1;
@@ -101,6 +115,7 @@ public class MoneyLogClient implements ClientModInitializer {
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (overlay) return;
+            privateMessage(message);
             // Show beim Bezahlen oder Bekommen
             for (String line : message.getString().split("\n")) {
                 PayMessages.Payment payment = PayMessages.parse(line);
@@ -117,12 +132,19 @@ public class MoneyLogClient implements ClientModInitializer {
             }
         });
 
+        ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> privateMessage(message));
+
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             pages.cancel();
             ResultOverlay.progress(null);
         });
+    }
+
+    private static void privateMessage(Component message) {
+        ChatMessages.Message found = ChatMessages.parse(message.getString());
+        if (found != null) Celebration.message(found);
     }
 
     private void command(String argument) {
@@ -137,6 +159,10 @@ public class MoneyLogClient implements ClientModInitializer {
             return;
         }
         Settings settings = Storage.settings();
+        if (!settings.logEnabled) {
+            say("§cDas Modul Money Log ist ausgeschaltet.");
+            return;
+        }
         if (!settings.enabled) {
             say("§cDie Mod ist ausgeschaltet. Einschalten: /moneylog config");
             return;
@@ -155,7 +181,8 @@ public class MoneyLogClient implements ClientModInitializer {
     private void tick(Minecraft client) {
         if (openSettings) {
             openSettings = false;
-            client.setScreenAndShow(new DashboardScreen(null));
+            client.setScreenAndShow(new DashboardScreen(null, openPage));
+            openPage = null;
         }
         if (client.player == null || client.getConnection() == null) return;
         if (pages.isRunning()) {
@@ -234,6 +261,11 @@ public class MoneyLogClient implements ClientModInitializer {
 
     private void test(String input) {
         String[] parts = input.trim().split("\\s+");
+        if (parts[0].equalsIgnoreCase("msg")) {
+            boolean sent = parts.length > 1 && parts[1].equalsIgnoreCase("send");
+            Celebration.message(new ChatMessages.Message(sent, "Steve", "Hey, hast du kurz Zeit?"));
+            return;
+        }
         if (parts.length == 2 && (parts[0].equalsIgnoreCase("pay") || parts[0].equalsIgnoreCase("get"))) {
             BigDecimal amount = Money.parse(parts[1]);
             if (amount != null) preview(parts[0].equalsIgnoreCase("pay"), amount);
